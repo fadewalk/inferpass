@@ -1,6 +1,6 @@
 # Configuration reference
 
-Every field in a `goodgate` plan file, with type, default, unit and what to do
+Every field in a `inferpass` plan file, with type, default, unit and what to do
 when the default is wrong. Only `model.name` and `hardware.name` are strictly
 required when the names exist in the built-in catalog.
 
@@ -57,11 +57,11 @@ model config before trusting a capacity plan.
 
 Built-in GPUs: `H100-SXM-80GB`, `H100-PCIe-80GB`, `H200-SXM-141GB`,
 `B200-SXM-192GB`, `A100-SXM-80GB`, `A100-PCIe-80GB`, `L40S-48GB`, `L4-24GB`,
-`RTX4090-24GB`, `MI300X-192GB`. Run `goodgate catalog gpus` for the current list.
+`RTX4090-24GB`, `MI300X-192GB`. Run `inferpass catalog gpus` for the current list.
 
 Built-in models: `Qwen3-32B/14B/8B/4B`, `Qwen3-235B-A22B`, `Llama-3.1-8B/70B`,
 `Llama-3.3-70B`, `Mistral-7B`, `GPT-OSS-20B/120B`. Run
-`goodgate catalog models`.
+`inferpass catalog models`.
 
 If `hourly_usd` is omitted and the GPU is not in the catalog, the command fails:
 a cost number with an assumed price is worse than no cost number.
@@ -110,7 +110,7 @@ something you can defend. Everything else is arithmetic.
 3. Set `prefill_efficiency` so predicted TTFT at c=1 matches measured.
 4. Set `decode_efficiency` so predicted TPOT at c=8 matches measured.
 5. Set `queue_factor` so predicted TTFT growth from c=8 to c=32 matches.
-6. Re-run `goodgate plan` and compare against the measured rows.
+6. Re-run `inferpass plan` and compare against the measured rows.
 
 If the fit is bad after this, the model is missing an effect (see
 [DESIGN.md](DESIGN.md#10-known-error-sources)) rather than mis-tuned.
@@ -119,7 +119,7 @@ If the fit is bad after this, the model is missing an effect (see
 
 | variable | default | notes |
 |---|---|---|
-| `GOODGATE_DB` | `.goodgate/baselines.db` | Baseline store location. Set it to a mounted volume in CI if you want history to survive between runs. |
+| `INFERPASS_DB` | `.inferpass/baselines.db` | Baseline store location. Set it to a mounted volume in CI if you want history to survive between runs. |
 
 ## Exit codes
 

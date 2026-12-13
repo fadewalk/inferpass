@@ -1,4 +1,4 @@
-# goodgate plan — Qwen3-32B on H100-SXM-80GB
+# inferpass plan — Qwen3-32B on H100-SXM-80GB
 
 > Estimate only. Source: `examples/qwen3-32b-h100.yaml`. Calibrate efficiency factors against a measured run before using these numbers for procurement.
 
@@ -54,6 +54,6 @@ Run a real benchmark and let `gate` narrow the error bar:
 
 ```bash
 vllm bench serve --model <model> --save-result --result-filename cand.json
-goodgate baseline save --name Qwen3-32B-H100-SXM-80GB --file cand.json
-goodgate gate --baseline cand.json --candidate next.json
+inferpass baseline save --name Qwen3-32B-H100-SXM-80GB --file cand.json
+inferpass gate --baseline cand.json --candidate next.json
 ```

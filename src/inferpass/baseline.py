@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from .bench import BenchResult
 
-DEFAULT_DB = os.environ.get("GOODGATE_DB", ".goodgate/baselines.db")
+DEFAULT_DB = os.environ.get("INFERPASS_DB", ".inferpass/baselines.db")
 
 
 @dataclass

@@ -1,6 +1,6 @@
 # A first-pass capacity plan.
 #
-# `goodgate plan -f examples/qwen3-32b-h100.yaml`
+# `inferpass plan -f examples/qwen3-32b-h100.yaml`
 #
 # Only `model.name` and `hardware.name` are strictly required when the names
 # exist in the built-in catalog; everything else falls back to defaults that
@@ -24,7 +24,7 @@ slo:
 workload:
   prompt_tokens: 1024
   output_tokens: 512
-  target_qps: 2       # if set, goodgate reports headroom vs this target
+  target_qps: 2       # if set, inferpass reports headroom vs this target
 
 options:
   gpu_mem_util: 0.90

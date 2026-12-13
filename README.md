@@ -1,8 +1,8 @@
-# goodgate
+# inferpass
 
-**The release gate for LLM inference.** The name is *goodput + gate*: estimate goodput, headroom and $/M tokens before you deploy, then block the rollout when a change makes things worse.
+**The release gate for LLM inference.** The name is *inference + pass*: estimate goodput, headroom and $/M tokens before you deploy, then block the rollout when a change makes things worse.
 
-Most LLM infrastructure tooling tells you how busy your cluster is. `goodgate` answers the two questions that actually decide a release:
+Most LLM infrastructure tooling tells you how busy your cluster is. `inferpass` answers the two questions that actually decide a release:
 
 - *Will this configuration meet the SLO at our traffic?* (goodput, not throughput)
 - *What does a million output tokens cost on this hardware?*
@@ -12,11 +12,11 @@ It is a gate, not another dashboard, and not another load generator. It reads th
 
 ```
                     ┌──────────────┐
-  plan.yaml  ──────▶│ goodgate    │──────▶ capacity + cost report
+  plan.yaml  ──────▶│ inferpass    │──────▶ capacity + cost report
                     │    plan      │
                     └──────────────┘
                     ┌──────────────┐
-  baseline.json ───▶│ goodgate    │──────▶ PASS / WARN / FAIL (exit 0/0/1)
+  baseline.json ───▶│ inferpass    │──────▶ PASS / WARN / FAIL (exit 0/0/1)
   candidate.json ──▶│    gate      │
                     └──────────────┘
 ```
@@ -42,7 +42,7 @@ Python 3.10+. One runtime dependency: PyYAML.
 ## 1. Plan before you buy
 
 ```bash
-goodgate plan -f examples/qwen3-32b-h100.yaml
+inferpass plan -f examples/qwen3-32b-h100.yaml
 ```
 
 ```text
@@ -60,7 +60,7 @@ model:    { name: Qwen3-32B, dtype: fp8 }
 hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
 ```
 
-Everything else — SLO, prompt/output shape, efficiency factors, price — has an explicit default you can override. `goodgate sweep -f plan.yaml` compares bf16/fp8 × TP 1/2/4/8 and sorts by cost per million tokens.
+Everything else — SLO, prompt/output shape, efficiency factors, price — has an explicit default you can override. `inferpass sweep -f plan.yaml` compares bf16/fp8 × TP 1/2/4/8 and sorts by cost per million tokens.
 
 The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. See [docs/DESIGN.md](docs/DESIGN.md) for the formulas and their error bars.
 
@@ -69,12 +69,12 @@ The estimator is a roofline model: prefill is compute bound, decode is bandwidth
 ```bash
 vllm bench serve --model Qwen/Qwen3-32B --save-result --result-filename cand.json
 
-goodgate baseline save --name qwen3-32b-h100 --file cand.json
-goodgate gate --baseline-name qwen3-32b-h100 --candidate next.json
+inferpass baseline save --name qwen3-32b-h100 --file cand.json
+inferpass gate --baseline-name qwen3-32b-h100 --candidate next.json
 ```
 
 ```text
-# goodgate gate — FAIL
+# inferpass gate — FAIL
 
 | metric                   | baseline | candidate | delta   | threshold | 95% CI          | verdict |
 | TTFT p95 (ms)            | 402.00   | 540.00    | +34.3%  | 10%       | [+10.8, +88.8]  | FAIL    |
@@ -87,7 +87,7 @@ Exit code is `0` for PASS/WARN and `1` for FAIL, so it drops straight into a pip
 ```yaml
 - name: inference release gate
   run: |
-    goodgate gate \
+    inferpass gate \
       --baseline-name qwen3-32b-h100 \
       --candidate artifacts/candidate.json \
       --latency-threshold 10 \
@@ -99,19 +99,19 @@ When the benchmark JSON contains raw per-request samples, the delta gets a boots
 ## What it is not
 
 - **Not a benchmark runner.** Use [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/), [GuideLLM](https://github.com/vllm-project/guidellm) or [AIPerf](https://github.com/ai-dynamo/aiperf). They generate load better than this tool ever will.
-- **Not a monitoring system.** Keep Prometheus, DCGM and Grafana. goodgate consumes their conclusions, it does not replace them.
-- **Not a cost allocator.** [OpenCost](https://opencost.io/) already splits the GPU bill per namespace. goodgate computes the *unit economics of a configuration* — $/M tokens at a given SLO — which is a different question.
+- **Not a monitoring system.** Keep Prometheus, DCGM and Grafana. inferpass consumes their conclusions, it does not replace them.
+- **Not a cost allocator.** [OpenCost](https://opencost.io/) already splits the GPU bill per namespace. inferpass computes the *unit economics of a configuration* — $/M tokens at a given SLO — which is a different question.
 - **Not a simulator.** The numbers are first-pass estimates with a wide error bar. The gate is the part you can trust, because it compares measurements against each other.
 
 ## How it fits with the rest of the stack
 
-| Layer | Tool | goodgate's relationship |
+| Layer | Tool | inferpass's relationship |
 |---|---|---|
 | GPU telemetry | DCGM Exporter | consumes nothing; capacity assumes healthy hardware |
 | Engine metrics | vLLM / SGLang `/metrics` | same signal definitions, used to calibrate the model |
 | Load generation | vLLM bench, GuideLLM, AIPerf | reads their JSON output |
 | Cost allocation | OpenCost + llm-d | complements: allocation vs unit cost |
-| Release decision | **goodgate** | the missing Go / No-Go layer |
+| Release decision | **inferpass** | the missing Go / No-Go layer |
 
 ## Roadmap
 

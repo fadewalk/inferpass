@@ -1,4 +1,4 @@
-# goodgate gate — WARN
+# inferpass gate — WARN
 
 - baseline: `examples/bench-baseline.json`
 - candidate: `examples/bench-candidate-warn.json`

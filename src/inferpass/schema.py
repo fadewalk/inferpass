@@ -1,4 +1,4 @@
-"""Configuration schema for goodgate.
+"""Configuration schema for inferpass.
 
 Everything is plain dataclasses so the tool stays dependency-light and can run
 inside a CI container with nothing but Python + PyYAML.

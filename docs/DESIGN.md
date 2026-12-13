@@ -1,4 +1,4 @@
-# How goodgate computes goodput, headroom and cost
+# How inferpass computes goodput, headroom and cost
 
 This document is the specification behind the numbers. It exists so that a
 reviewer can argue with the model instead of trusting a black box, and so that
@@ -17,7 +17,7 @@ goodput (req/s) = completed requests that met TTFT and TPOT within the window
 
 A configuration that doubles throughput while pushing p95 TTFT from 400 ms to
 900 ms has not improved anything a user can feel. Every capacity number in
-goodgate is therefore derived from the largest concurrency that still satisfies
+inferpass is therefore derived from the largest concurrency that still satisfies
 both SLOs, never from peak throughput.
 
 ## 2. Symbols

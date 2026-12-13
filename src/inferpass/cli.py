@@ -1,11 +1,11 @@
 """Command line interface.
 
-    goodgate plan   -f plan.yaml
-    goodgate sweep  -f plan.yaml
-    goodgate gate   --baseline cand.json --candidate next.json
-    goodgate baseline save --name qwen3-h100 --file cand.json
-    goodgate baseline list
-    goodgate catalog gpus
+    inferpass plan   -f plan.yaml
+    inferpass sweep  -f plan.yaml
+    inferpass gate   --baseline cand.json --candidate next.json
+    inferpass baseline save --name qwen3-h100 --file cand.json
+    inferpass baseline list
+    inferpass catalog gpus
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from .schema import ConfigError, plan_from_dict
 
 
 def _die(message: str) -> "None":
-    print(f"goodgate: error: {message}", file=sys.stderr)
+    print(f"inferpass: error: {message}", file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -161,10 +161,10 @@ def cmd_catalog(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="goodgate",
+        prog="inferpass",
         description="The release gate for LLM inference: goodput, headroom and $/M tokens.",
     )
-    parser.add_argument("--version", action="version", version=f"goodgate {__version__}")
+    parser.add_argument("--version", action="version", version=f"inferpass {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_plan = sub.add_parser("plan", help="estimate capacity, goodput and cost from a plan file")

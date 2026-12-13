@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       plan_file:
-        description: Path to the goodgate plan YAML
+        description: Path to the inferpass plan YAML
         required: true
         type: string
       baseline_name:
@@ -37,19 +37,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: install goodgate
+      - name: install inferpass
         run: pip install .
 
       - name: capacity sanity check
-        run: goodgate plan -f "${{ inputs.plan_file }}" -o plan.md
+        run: inferpass plan -f "${{ inputs.plan_file }}" -o plan.md
 
       - name: release gate
         run: |
-          goodgate baseline save \
+          inferpass baseline save \
             --name "${{ inputs.baseline_name }}" \
             --file "${{ inputs.candidate_file }}"
 
-          goodgate gate \
+          inferpass gate \
             --baseline-name "${{ inputs.baseline_name }}" \
             --candidate "${{ inputs.candidate_file }}" \
             --latency-threshold "${{ inputs.latency_threshold }}" \

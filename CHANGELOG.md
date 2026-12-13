@@ -8,15 +8,15 @@ First usable cut: the planner and the gate.
 
 ### Added
 
-- `goodgate plan` — roofline estimate of KV capacity, TTFT, TPOT, goodput and
+- `inferpass plan` — roofline estimate of KV capacity, TTFT, TPOT, goodput and
   $/M tokens from a single YAML plan.
-- `goodgate sweep` — precision (bf16/fp8) × TP comparison, sorted by cost per
+- `inferpass sweep` — precision (bf16/fp8) × TP comparison, sorted by cost per
   million output tokens.
-- `goodgate gate` — direction-aware comparison of a candidate benchmark against
+- `inferpass gate` — direction-aware comparison of a candidate benchmark against
   a baseline, with bootstrap 95% confidence intervals when raw samples exist.
   Exit codes: `0` PASS/WARN, `1` FAIL.
-- `goodgate baseline save|list` — local SQLite baseline store, no server.
-- `goodgate catalog gpus|models` — built-in hardware and model tables.
+- `inferpass baseline save|list` — local SQLite baseline store, no server.
+- `inferpass catalog gpus|models` — built-in hardware and model tables.
 - Heuristic parsers for vLLM `bench serve` output, with tolerant key matching
   for GuideLLM and AIPerf.
 - Markdown and JSON output for every command; GitHub Actions workflows for CI

@@ -3,13 +3,13 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "goodgate"
+name = "inferpass"
 version = "0.1.0"
 description = "The release gate for LLM inference: estimate goodput, headroom and $/M tokens before you deploy."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-authors = [{ name = "goodgate contributors" }]
+authors = [{ name = "inferpass contributors" }]
 keywords = ["llm", "inference", "sre", "goodput", "slo", "capacity", "finops", "vllm"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -27,10 +27,10 @@ pretty = ["rich>=13.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
-goodgate = "goodgate.cli:main"
+inferpass = "inferpass.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/fadewalk/goodgate"
+Homepage = "https://github.com/fadewalk/inferpass"
 
 [tool.setuptools.packages.find]
 where = ["src"]

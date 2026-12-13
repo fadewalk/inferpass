@@ -1,7 +1,7 @@
 import pytest
 
-from goodgate.estimator import estimate, sweep
-from goodgate.schema import plan_from_dict
+from inferpass.estimator import estimate, sweep
+from inferpass.schema import plan_from_dict
 
 
 def base_raw(**overrides):

@@ -1,8 +1,8 @@
 import json
 import os
 
-from goodgate.bench import parse
-from goodgate.gate import compare
+from inferpass.bench import parse
+from inferpass.gate import compare
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(HERE, "examples")

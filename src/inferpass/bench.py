@@ -1,6 +1,6 @@
 """Parsers for benchmark output produced by vLLM, GuideLLM and AIPerf.
 
-We deliberately do not re-implement benchmarking. Goodgate reads the JSON that
+We deliberately do not re-implement benchmarking. InferPass reads the JSON that
 existing tools already emit, normalizes it into one shape, and judges it. That
 keeps the tool honest: it is a gate, not another load generator.
 """

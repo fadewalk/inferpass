@@ -11,7 +11,7 @@ The two regimes that matter:
 * decode  is bandwidth bound -> TPOT ~ bytes_read_per_step / HBM_bandwidth
 
 Both are scaled by efficiency factors that should be calibrated against
-measured runs (see `goodgate gate`). Treat the output as a hypothesis with a
+measured runs (see `inferpass gate`). Treat the output as a hypothesis with a
 wide error bar, then let benchmarks narrow it.
 """
 

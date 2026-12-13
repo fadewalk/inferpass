@@ -2,7 +2,7 @@
 
 ## One line
 
-**goodgate is the release gate for LLM inference: it tells you whether a
+**inferpass is the release gate for LLM inference: it tells you whether a
 configuration will meet its SLO at your traffic, what it costs per million
 tokens, and whether the change you are about to ship makes either worse.**
 
@@ -10,7 +10,7 @@ tokens, and whether the change you are about to ship makes either worse.**
 
 ## Who it is for
 
-| persona | what they are stuck on | what goodgate gives them |
+| persona | what they are stuck on | what inferpass gives them |
 |---|---|---|
 | **AI platform / SRE lead** | "Can we take this new business line?" No one can answer with a number. | headroom at the current SLO, and which pool to expand |
 | **Platform engineer running CI** | engine upgrades and quantization changes silently move latency; users find out first | a Go/No-Go with a baseline, a confidence interval and an exit code |
@@ -56,13 +56,13 @@ three separate products is how this fails.
 
 ## Competitive position
 
-| category | incumbents | why goodgate is not them |
+| category | incumbents | why inferpass is not them |
 |---|---|---|
-| load generation | vLLM bench, GuideLLM, AIPerf | they generate load; goodgate judges the result |
-| GPU health | DCGM, PantheonGPU, gpucheck, GPUFit | they grade cards; goodgate grades configurations and releases |
-| cost | OpenCost + llm-d, LiteLLM, genai-prices | they allocate spend or price APIs; goodgate computes unit cost at an SLO |
-| observability | Langfuse, Phoenix, SigNoz | they answer "what happened"; goodgate answers "may we ship" |
-| vendor tooling | NVIDIA AIConfigurator | it is excellent inside NVIDIA's stack; goodgate is neutral across vLLM/SGLang/Triton |
+| load generation | vLLM bench, GuideLLM, AIPerf | they generate load; inferpass judges the result |
+| GPU health | DCGM, PantheonGPU, gpucheck, GPUFit | they grade cards; inferpass grades configurations and releases |
+| cost | OpenCost + llm-d, LiteLLM, genai-prices | they allocate spend or price APIs; inferpass computes unit cost at an SLO |
+| observability | Langfuse, Phoenix, SigNoz | they answer "what happened"; inferpass answers "may we ship" |
+| vendor tooling | NVIDIA AIConfigurator | it is excellent inside NVIDIA's stack; inferpass is neutral across vLLM/SGLang/Triton |
 
 The defensible claim is not a feature. It is **neutrality plus accumulated
 baselines**: a vendor cannot credibly gate its own engine, and a new entrant
@@ -77,7 +77,7 @@ GitHub / PyPI  →  plan on a laptop  →  gate in CI  →  headroom in prod  �
 
 Success metrics for the first 12 months, in order:
 
-1. 100 repositories with `goodgate gate` in a workflow (not stars).
+1. 100 repositories with `inferpass gate` in a workflow (not stars).
 2. 20 public baseline histories older than 90 days.
 3. 3 external contributors to the estimator calibration.
 4. First paid team deployment.

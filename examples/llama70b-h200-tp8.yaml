@@ -1,5 +1,5 @@
 # A multi-GPU plan: sweep will compare TP 1/2/4/8 and bf16/fp8.
-#   goodgate sweep -f examples/llama70b-h200-tp8.yaml
+#   inferpass sweep -f examples/llama70b-h200-tp8.yaml
 
 model:
   name: Llama-3.1-70B

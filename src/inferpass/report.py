@@ -30,7 +30,7 @@ def render_plan(plan: Plan, est: Estimate) -> str:
     wl = plan.workload
     fit = "yes" if est.fits else "no"
     lines = [
-        f"# goodgate plan — {est.model} on {est.gpu}",
+        f"# inferpass plan — {est.model} on {est.gpu}",
         "",
         f"> Estimate only. Source: `{plan.source}`. Calibrate efficiency factors "
         "against a measured run before using these numbers for procurement.",
@@ -137,8 +137,8 @@ def render_plan(plan: Plan, est: Estimate) -> str:
         "",
         "```bash",
         "vllm bench serve --model <model> --save-result --result-filename cand.json",
-        f"goodgate baseline save --name {est.model}-{est.gpu} --file cand.json",
-        "goodgate gate --baseline cand.json --candidate next.json",
+        f"inferpass baseline save --name {est.model}-{est.gpu} --file cand.json",
+        "inferpass gate --baseline cand.json --candidate next.json",
         "```",
     ]
     return "\n".join(lines) + "\n"
@@ -146,9 +146,9 @@ def render_plan(plan: Plan, est: Estimate) -> str:
 
 def render_sweep(estimates: List[Estimate]) -> str:
     if not estimates:
-        return "# goodgate sweep\n\nNo feasible configuration found.\n"
+        return "# inferpass sweep\n\nNo feasible configuration found.\n"
     lines = [
-        "# goodgate sweep",
+        "# inferpass sweep",
         "",
         "> Sorted by cost per 1M output tokens. Estimates only.",
         "",
@@ -210,7 +210,7 @@ def render_gate(result: GateResult) -> str:
         )
 
     lines = [
-        f"# goodgate gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
+        f"# inferpass gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
         "",
         f"- baseline: `{result.baseline_file}`",
         f"- candidate: `{result.candidate_file}`",

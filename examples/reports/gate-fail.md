@@ -1,4 +1,4 @@
-# goodgate gate — FAIL
+# inferpass gate — FAIL
 
 - baseline: `examples/bench-baseline.json`
 - candidate: `examples/bench-candidate-fail.json`

@@ -1,4 +1,4 @@
-# goodgate sweep
+# inferpass sweep
 
 > Sorted by cost per 1M output tokens. Estimates only.
 
