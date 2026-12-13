@@ -1,0 +1,25 @@
+# A multi-GPU plan: sweep will compare TP 1/2/4/8 and bf16/fp8.
+#   goodgate sweep -f examples/llama70b-h200-tp8.yaml
+
+model:
+  name: Llama-3.1-70B
+  dtype: fp8
+
+hardware:
+  name: H200-SXM-141GB
+  count: 8
+  tp: 4
+  hourly_usd: 4.20
+
+slo:
+  ttft_ms: 1200
+  tpot_ms: 60
+
+workload:
+  prompt_tokens: 2048
+  output_tokens: 512
+  target_qps: 3
+
+options:
+  gpu_mem_util: 0.90
+  max_num_seqs: 512

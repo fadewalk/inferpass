@@ -1,0 +1,36 @@
+# A first-pass capacity plan.
+#
+# `goodgate plan -f examples/qwen3-32b-h100.yaml`
+#
+# Only `model.name` and `hardware.name` are strictly required when the names
+# exist in the built-in catalog; everything else falls back to defaults that
+# you should override for a real review.
+
+model:
+  name: Qwen3-32B
+  dtype: fp8          # bf16 | fp16 | fp8 | int8 | int4
+
+hardware:
+  name: H100-SXM-80GB
+  count: 1
+  tp: 1               # tensor parallel degree; <= count
+  hourly_usd: 3.00    # override with your contract rate
+
+slo:
+  ttft_ms: 800
+  tpot_ms: 50
+  attainment: 0.99
+
+workload:
+  prompt_tokens: 1024
+  output_tokens: 512
+  target_qps: 2       # if set, goodgate reports headroom vs this target
+
+options:
+  gpu_mem_util: 0.90
+  decode_efficiency: 0.72   # calibrate against a measured run
+  prefill_efficiency: 0.45
+  queue_factor: 0.15
+  max_num_seqs: 256
+  overhead_gb: 2.0
+  kv_watermark: 0.95

@@ -1,0 +1,234 @@
+"""Command line interface.
+
+    goodgate plan   -f plan.yaml
+    goodgate sweep  -f plan.yaml
+    goodgate gate   --baseline cand.json --candidate next.json
+    goodgate baseline save --name qwen3-h100 --file cand.json
+    goodgate baseline list
+    goodgate catalog gpus
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
+
+from . import __version__
+from . import baseline as baseline_store
+from .bench import parse as parse_bench
+from .catalog import MODELS, list_gpus, list_models
+from .estimator import estimate, sweep
+from .gate import compare
+from .report import render_gate, render_plan, render_sweep
+from .schema import ConfigError, plan_from_dict
+
+
+def _die(message: str) -> "None":
+    print(f"goodgate: error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _load_plan(path: str) -> Dict[str, Any]:
+    file = Path(path)
+    if not file.exists():
+        _die(f"plan file not found: {path}")
+    try:
+        raw = yaml.safe_load(file.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        _die(f"invalid YAML in {path}: {exc}")
+    if raw is None:
+        _die(f"plan file is empty: {path}")
+    return raw
+
+
+def _emit(markdown: str, output: Optional[str], payload: Dict[str, Any], as_json: bool) -> None:
+    text = json.dumps(payload, indent=2, ensure_ascii=False) if as_json else markdown
+    if output:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        Path(output).write_text(text + ("" if text.endswith("\n") else "\n"), encoding="utf-8")
+        print(f"wrote {output}")
+    else:
+        print(text)
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    raw = _load_plan(args.file)
+    try:
+        plan = plan_from_dict(raw, source=args.file)
+        est = estimate(plan)
+    except (ConfigError, ValueError) as exc:
+        _die(str(exc))
+    _emit(render_plan(plan, est), args.output, est.to_dict(), args.json)
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    raw = _load_plan(args.file)
+    try:
+        plan = plan_from_dict(raw, source=args.file)
+        results = sweep(plan)
+    except (ConfigError, ValueError) as exc:
+        _die(str(exc))
+    payload = {"plan": plan.to_dict(), "candidates": [e.to_dict() for e in results]}
+    _emit(render_sweep(results), args.output, payload, args.json)
+    return 0
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    if args.baseline and args.baseline_name:
+        _die("use either --baseline or --baseline-name, not both")
+    try:
+        if args.baseline_name:
+            record = baseline_store.latest(args.baseline_name, db_path=args.db)
+            if record is None:
+                _die(f"no baseline named {args.baseline_name!r} in {args.db}")
+            base = record.result
+        elif args.baseline:
+            base = parse_bench(args.baseline)
+        else:
+            _die("one of --baseline or --baseline-name is required")
+        cand = parse_bench(args.candidate)
+    except FileNotFoundError as exc:
+        _die(f"benchmark file not found: {exc.filename}")
+    except json.JSONDecodeError as exc:
+        _die(f"benchmark file is not valid JSON: {exc}")
+
+    result = compare(
+        base,
+        cand,
+        latency_threshold_pct=args.latency_threshold,
+        throughput_threshold_pct=args.throughput_threshold,
+    )
+    _emit(render_gate(result), args.output, result.to_dict(), args.json)
+    return result.exit_code
+
+
+def cmd_baseline(args: argparse.Namespace) -> int:
+    if args.action == "save":
+        try:
+            result = parse_bench(args.file)
+        except FileNotFoundError:
+            _die(f"benchmark file not found: {args.file}")
+        record = baseline_store.save(
+            args.name, result, db_path=args.db, fingerprint=args.fingerprint
+        )
+        print(
+            f"saved baseline #{record.id} {record.name!r} "
+            f"({record.created_at}) -> {args.db}"
+        )
+        return 0
+    if args.action == "list":
+        records = baseline_store.history(args.name, db_path=args.db)
+        if args.json:
+            print(json.dumps([r.to_dict() for r in records], indent=2))
+            return 0
+        if not records:
+            print("no baselines")
+            return 0
+        for record in records:
+            metrics = record.result.metrics()
+            print(
+                f"#{record.id:<4} {record.name:<28} {record.created_at}  "
+                f"ttft_p95={metrics.get('ttft_p95_ms')} "
+                f"tpot_p95={metrics.get('tpot_p95_ms')} "
+                f"tput={metrics.get('output_throughput')}"
+            )
+        return 0
+    _die(f"unknown baseline action: {args.action}")
+    return 2
+
+
+def cmd_catalog(args: argparse.Namespace) -> int:
+    if args.what == "gpus":
+        for name in list_gpus():
+            print(name)
+    else:
+        for name in list_models():
+            spec = MODELS[name]
+            extra = (
+                f" active={spec.active_params_b}B"
+                if spec.active_params_b
+                else ""
+            )
+            print(f"{name:<20} {spec.params_b:>6.1f}B  {spec.layers} layers{extra}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="goodgate",
+        description="The release gate for LLM inference: goodput, headroom and $/M tokens.",
+    )
+    parser.add_argument("--version", action="version", version=f"goodgate {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_plan = sub.add_parser("plan", help="estimate capacity, goodput and cost from a plan file")
+    p_plan.add_argument("-f", "--file", required=True, help="plan YAML")
+    p_plan.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_plan.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    p_plan.set_defaults(func=cmd_plan)
+
+    p_sweep = sub.add_parser("sweep", help="compare precision and TP combinations")
+    p_sweep.add_argument("-f", "--file", required=True, help="plan YAML")
+    p_sweep.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_sweep.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    p_sweep.set_defaults(func=cmd_sweep)
+
+    p_gate = sub.add_parser("gate", help="compare a candidate benchmark against a baseline")
+    p_gate.add_argument("--baseline", help="baseline benchmark JSON")
+    p_gate.add_argument("--baseline-name", help="baseline name in the local store")
+    p_gate.add_argument("--candidate", help="candidate benchmark JSON")
+    p_gate.add_argument(
+        "--latency-threshold",
+        type=float,
+        default=10.0,
+        help="allowed latency regression in percent (default: 10)",
+    )
+    p_gate.add_argument(
+        "--throughput-threshold",
+        type=float,
+        default=5.0,
+        help="allowed throughput regression in percent (default: 5)",
+    )
+    p_gate.add_argument("--db", default=baseline_store.DEFAULT_DB, help="baseline database")
+    p_gate.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_gate.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    p_gate.set_defaults(func=cmd_gate)
+
+    p_base = sub.add_parser("baseline", help="manage stored baselines")
+    base_sub = p_base.add_subparsers(dest="action", required=True)
+    p_save = base_sub.add_parser("save", help="store a benchmark as a named baseline")
+    p_save.add_argument("--name", required=True)
+    p_save.add_argument("--file", required=True)
+    p_save.add_argument("--fingerprint", help="optional config fingerprint")
+    p_save.add_argument("--db", default=baseline_store.DEFAULT_DB)
+    p_save.set_defaults(func=cmd_baseline)
+    p_list = base_sub.add_parser("list", help="list stored baselines")
+    p_list.add_argument("--name", help="filter by name")
+    p_list.add_argument("--db", default=baseline_store.DEFAULT_DB)
+    p_list.add_argument("--json", action="store_true")
+    p_list.set_defaults(func=cmd_baseline)
+
+    p_cat = sub.add_parser("catalog", help="show built-in GPUs or models")
+    p_cat.add_argument("what", choices=["gpus", "models"])
+    p_cat.set_defaults(func=cmd_catalog)
+
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if getattr(args, "func", None) is None:
+        parser.print_help()
+        return 2
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

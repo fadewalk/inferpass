@@ -1,0 +1,244 @@
+"""Markdown rendering. Reports are meant to be pasted into a PR or a review doc."""
+
+from __future__ import annotations
+
+from typing import List
+
+from .estimator import Estimate
+from .gate import GateResult
+from .schema import Plan
+
+VERDICT_BADGE = {"PASS": "PASS", "WARN": "WARN", "FAIL": "FAIL"}
+
+
+def _table(headers: List[str], rows: List[List[str]]) -> str:
+    out = ["| " + " | ".join(headers) + " |"]
+    out.append("|" + "|".join(["---"] * len(headers)) + "|")
+    for row in rows:
+        out.append("| " + " | ".join(row) + " |")
+    return "\n".join(out)
+
+
+def _f(value, digits=2, suffix="") -> str:
+    if value is None:
+        return "-"
+    return f"{value:,.{digits}f}{suffix}"
+
+
+def render_plan(plan: Plan, est: Estimate) -> str:
+    slo = plan.slo
+    wl = plan.workload
+    fit = "yes" if est.fits else "no"
+    lines = [
+        f"# goodgate plan — {est.model} on {est.gpu}",
+        "",
+        f"> Estimate only. Source: `{plan.source}`. Calibrate efficiency factors "
+        "against a measured run before using these numbers for procurement.",
+        "",
+        "## Verdict",
+        "",
+        _table(
+            ["item", "value"],
+            [
+                ["fits on hardware", fit],
+                ["precision", est.dtype],
+                ["tensor parallel", f"TP={est.tp}"],
+                [
+                    "max concurrency within SLO",
+                    f"{est.max_concurrency} (SLO: TTFT ≤ {slo.ttft_ms:.0f} ms, "
+                    f"TPOT ≤ {slo.tpot_ms:.0f} ms)",
+                ],
+                [
+                    "goodput",
+                    f"{est.goodput_req_s:.2f} req/s · "
+                    f"{est.goodput_output_tokens_s:,.0f} output tok/s",
+                ],
+                [
+                    "cost",
+                    f"${est.cost_per_million_output_tokens:.2f} / 1M output tokens · "
+                    f"${est.cost_per_million_total_tokens:.2f} / 1M total tokens",
+                ],
+                ["bottleneck", est.bottleneck],
+                [
+                    "headroom vs target",
+                    (
+                        f"{est.headroom_vs_target * 100:+.0f}%"
+                        if est.headroom_vs_target is not None
+                        else "no target_qps set"
+                    ),
+                ],
+            ],
+        ),
+        "",
+        "## Memory (per GPU shard)",
+        "",
+        _table(
+            ["item", "value"],
+            [
+                ["weights", _f(est.weight_gb_per_gpu, 1, " GiB")],
+                ["KV pool available", _f(est.kv_pool_gb_per_gpu, 1, " GiB")],
+                ["KV bytes per token", f"{est.kv_bytes_per_token:,.0f}"],
+                ["tokens that fit in KV", f"{est.max_tokens_in_kv:,}"],
+                [
+                    "sequences that fit in KV",
+                    f"{est.max_seqs_by_memory:,} "
+                    f"(at {wl.total_tokens} tokens/seq, watermark "
+                    f"{plan.options.kv_watermark:.0%})",
+                ],
+            ],
+        ),
+        "",
+        "## Latency",
+        "",
+        _table(
+            ["metric", "at max concurrency", "SLO", "headroom"],
+            [
+                [
+                    "TTFT",
+                    f"{est.ttft_ms:.0f} ms",
+                    f"{slo.ttft_ms:.0f} ms",
+                    f"{slo.ttft_ms - est.ttft_ms:+.0f} ms",
+                ],
+                [
+                    "TPOT",
+                    f"{est.tpot_ms:.1f} ms",
+                    f"{slo.tpot_ms:.0f} ms",
+                    f"{slo.tpot_ms - est.tpot_ms:+.1f} ms",
+                ],
+                ["end-to-end", f"{est.e2e_ms:.0f} ms", "-", "-"],
+                ["prefill only (c=1)", f"{est.ttft_base_ms:.0f} ms", "-", "-"],
+            ],
+        ),
+        "",
+        "## Workload",
+        "",
+        _table(
+            ["item", "value"],
+            [
+                ["prompt tokens", f"{wl.prompt_tokens:,}"],
+                ["output tokens", f"{wl.output_tokens:,}"],
+                [
+                    "target QPS",
+                    f"{wl.target_qps}" if wl.target_qps else "not set",
+                ],
+                ["hourly cost", f"${est.hourly_cost_usd:,.2f}"],
+            ],
+        ),
+        "",
+        "## Notes",
+        "",
+    ]
+    lines.extend([f"- {note}" for note in est.notes])
+    lines += [
+        "",
+        "## Next step",
+        "",
+        "Run a real benchmark and let `gate` narrow the error bar:",
+        "",
+        "```bash",
+        "vllm bench serve --model <model> --save-result --result-filename cand.json",
+        f"goodgate baseline save --name {est.model}-{est.gpu} --file cand.json",
+        "goodgate gate --baseline cand.json --candidate next.json",
+        "```",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_sweep(estimates: List[Estimate]) -> str:
+    if not estimates:
+        return "# goodgate sweep\n\nNo feasible configuration found.\n"
+    lines = [
+        "# goodgate sweep",
+        "",
+        "> Sorted by cost per 1M output tokens. Estimates only.",
+        "",
+        _table(
+            [
+                "precision",
+                "TP",
+                "max conc.",
+                "goodput (req/s)",
+                "output tok/s",
+                "TTFT p95-ish",
+                "TPOT",
+                "$/1M out",
+                "bottleneck",
+            ],
+            [
+                [
+                    e.dtype,
+                    str(e.tp),
+                    str(e.max_concurrency),
+                    f"{e.goodput_req_s:.2f}",
+                    f"{e.goodput_output_tokens_s:,.0f}",
+                    f"{e.ttft_ms:.0f} ms",
+                    f"{e.tpot_ms:.1f} ms",
+                    f"${e.cost_per_million_output_tokens:.2f}",
+                    e.bottleneck,
+                ]
+                for e in estimates
+            ],
+        ),
+        "",
+        "The cheapest row is not automatically the right one: check that it still "
+        "meets the SLO at your target QPS with headroom for burst.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_gate(result: GateResult) -> str:
+    rows = []
+    for check in result.checks:
+        delta = "-" if check.delta_pct is None else f"{check.delta_pct:+.1f}%"
+        ci = (
+            f"[{check.ci_low:+.1f}, {check.ci_high:+.1f}]"
+            if check.ci_low is not None
+            else "-"
+        )
+        base = "-" if check.baseline is None else f"{check.baseline:,.2f}"
+        cand = "-" if check.candidate is None else f"{check.candidate:,.2f}"
+        rows.append(
+            [
+                check.label,
+                base,
+                cand,
+                delta,
+                f"{check.threshold_pct:.0f}%",
+                ci,
+                check.severity.upper(),
+            ]
+        )
+
+    lines = [
+        f"# goodgate gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
+        "",
+        f"- baseline: `{result.baseline_file}`",
+        f"- candidate: `{result.candidate_file}`",
+        f"- exit code: `{result.exit_code}`",
+        "",
+        _table(
+            ["metric", "baseline", "candidate", "delta", "threshold", "95% CI", "verdict"],
+            rows,
+        ),
+    ]
+    if result.reasons:
+        lines += ["", "## Why", ""]
+        lines.extend([f"- {reason}" for reason in result.reasons])
+    if result.verdict == "FAIL":
+        lines += [
+            "",
+            "## Suggested action",
+            "",
+            "1. Re-run both sides once to rule out machine noise (same node, same power state).",
+            "2. If the regression reproduces, bisect the change: engine version → "
+            "precision → scheduler flags → driver.",
+            "3. Block the rollout until the delta is back inside the threshold, or "
+            "record an explicit, time-boxed exception.",
+        ]
+    lines += [
+        "",
+        "> CI is a bootstrap interval over raw per-request samples when the benchmark "
+        "provides them; otherwise the verdict is a point estimate and should be "
+        "treated as weaker evidence.",
+    ]
+    return "\n".join(lines) + "\n"

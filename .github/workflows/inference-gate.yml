@@ -1,0 +1,65 @@
+name: inference release gate
+
+# Drop this into the repository that owns your inference deployment.
+# It expects a benchmark job to have produced `candidate.json` already.
+on:
+  workflow_call:
+    inputs:
+      plan_file:
+        description: Path to the goodgate plan YAML
+        required: true
+        type: string
+      baseline_name:
+        description: Baseline name in the local store (seeded by a previous run)
+        required: true
+        type: string
+      candidate_file:
+        description: Path to the candidate benchmark JSON
+        required: true
+        type: string
+      latency_threshold:
+        description: Allowed latency regression in percent
+        required: false
+        default: 10
+        type: number
+      throughput_threshold:
+        description: Allowed throughput regression in percent
+        required: false
+        default: 5
+        type: number
+
+jobs:
+  gate:
+    runs-on: [self-hosted, gpu]   # must be able to reach the inference endpoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install goodgate
+        run: pip install goodgate
+
+      - name: capacity sanity check
+        run: goodgate plan -f "${{ inputs.plan_file }}" -o plan.md
+
+      - name: release gate
+        run: |
+          goodgate baseline save \
+            --name "${{ inputs.baseline_name }}" \
+            --file "${{ inputs.candidate_file }}"
+
+          goodgate gate \
+            --baseline-name "${{ inputs.baseline_name }}" \
+            --candidate "${{ inputs.candidate_file }}" \
+            --latency-threshold "${{ inputs.latency_threshold }}" \
+            --throughput-threshold "${{ inputs.throughput_threshold }}" \
+            -o gate.md
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inference-gate
+          path: |
+            plan.md
+            gate.md

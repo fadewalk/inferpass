@@ -1,0 +1,120 @@
+# goodgate
+
+**The release gate for LLM inference.** The name is *goodput + gate*: estimate goodput, headroom and $/M tokens before you deploy, then block the rollout when a change makes things worse.
+
+Most LLM infrastructure tooling tells you how busy your cluster is. `goodgate` answers the two questions that actually decide a release:
+
+- *Will this configuration meet the SLO at our traffic?* (goodput, not throughput)
+- *What does a million output tokens cost on this hardware?*
+- *Did the change we just made regress either of them?*
+
+It is a gate, not another dashboard, and not another load generator. It reads the benchmark output that `vllm bench serve`, GuideLLM and AIPerf already produce, and turns it into a Go / No-Go decision with an exit code your CI can use.
+
+```
+                    ┌──────────────┐
+  plan.yaml  ──────▶│ goodgate    │──────▶ capacity + cost report
+                    │    plan      │
+                    └──────────────┘
+                    ┌──────────────┐
+  baseline.json ───▶│ goodgate    │──────▶ PASS / WARN / FAIL (exit 0/0/1)
+  candidate.json ──▶│    gate      │
+                    └──────────────┘
+```
+
+## Install
+
+```bash
+# from a checkout (not on PyPI yet)
+pip install -e ".[dev]"
+```
+
+Python 3.9+. One runtime dependency: PyYAML.
+
+## 1. Plan before you buy
+
+```bash
+goodgate plan -f examples/qwen3-32b-h100.yaml
+```
+
+```text
+| item                          | value                                              |
+| max concurrency within SLO    | 199 (SLO: TTFT ≤ 800 ms, TPOT ≤ 50 ms)             |
+| goodput                       | 13.48 req/s · 6,903 output tok/s                   |
+| cost                          | $0.12 / 1M output tokens · $0.04 / 1M total tokens |
+| bottleneck                    | kv_memory                                          |
+```
+
+Only two fields are required when the names exist in the catalog:
+
+```yaml
+model:    { name: Qwen3-32B, dtype: fp8 }
+hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
+```
+
+Everything else — SLO, prompt/output shape, efficiency factors, price — has an explicit default you can override. `goodgate sweep -f plan.yaml` compares bf16/fp8 × TP 1/2/4/8 and sorts by cost per million tokens.
+
+The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. See [docs/DESIGN.md](docs/DESIGN.md) for the formulas and their error bars.
+
+## 2. Gate the release
+
+```bash
+vllm bench serve --model Qwen/Qwen3-32B --save-result --result-filename cand.json
+
+goodgate baseline save --name qwen3-32b-h100 --file cand.json
+goodgate gate --baseline-name qwen3-32b-h100 --candidate next.json
+```
+
+```text
+# goodgate gate — FAIL
+
+| metric                   | baseline | candidate | delta   | threshold | 95% CI          | verdict |
+| TTFT p95 (ms)            | 402.00   | 540.00    | +34.3%  | 10%       | [+10.8, +88.8]  | FAIL    |
+| TPOT p95 (ms)            | 31.80    | 36.50     | +14.8%  | 10%       | [-15.6, +29.3]  | WARN    |
+| Output throughput (tok/s)| 8,207.00 | 7,180.00  | -12.5%  | 5%        | -               | FAIL    |
+```
+
+Exit code is `0` for PASS/WARN and `1` for FAIL, so it drops straight into a pipeline:
+
+```yaml
+- name: inference release gate
+  run: |
+    goodgate gate \
+      --baseline-name qwen3-32b-h100 \
+      --candidate artifacts/candidate.json \
+      --latency-threshold 10 \
+      --throughput-threshold 5
+```
+
+When the benchmark JSON contains raw per-request samples, the delta gets a bootstrap 95% confidence interval. A regression whose interval crosses zero is downgraded to WARN instead of blocking on noise.
+
+## What it is not
+
+- **Not a benchmark runner.** Use [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/), [GuideLLM](https://github.com/vllm-project/guidellm) or [AIPerf](https://github.com/ai-dynamo/aiperf). They generate load better than this tool ever will.
+- **Not a monitoring system.** Keep Prometheus, DCGM and Grafana. goodgate consumes their conclusions, it does not replace them.
+- **Not a cost allocator.** [OpenCost](https://opencost.io/) already splits the GPU bill per namespace. goodgate computes the *unit economics of a configuration* — $/M tokens at a given SLO — which is a different question.
+- **Not a simulator.** The numbers are first-pass estimates with a wide error bar. The gate is the part you can trust, because it compares measurements against each other.
+
+## How it fits with the rest of the stack
+
+| Layer | Tool | goodgate's relationship |
+|---|---|---|
+| GPU telemetry | DCGM Exporter | consumes nothing; capacity assumes healthy hardware |
+| Engine metrics | vLLM / SGLang `/metrics` | same signal definitions, used to calibrate the model |
+| Load generation | vLLM bench, GuideLLM, AIPerf | reads their JSON output |
+| Cost allocation | OpenCost + llm-d | complements: allocation vs unit cost |
+| Release decision | **goodgate** | the missing Go / No-Go layer |
+
+## Roadmap
+
+- [x] `plan` — capacity, goodput, $/M tokens from a YAML plan
+- [x] `sweep` — precision × TP comparison
+- [x] `gate` — baseline vs candidate with bootstrap CI
+- [x] `baseline` — local SQLite store
+- [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
+- [ ] GuideLLM and AIPerf native parsers (current parser is heuristic)
+- [ ] `headroom` — continuous "how much more traffic fits" exporter
+- [ ] GitHub Action with PR comment
+
+## License
+
+MIT.
