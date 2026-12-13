@@ -28,7 +28,10 @@ It is a gate, not another dashboard, and not another load generator. It reads th
 | doc | what it covers |
 |---|---|
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | every plan field, defaults, calibration procedure, exit codes |
-| [docs/DESIGN.md](docs/DESIGN.md) | the formulas, judgment logic and error sources |
+| [docs/DESIGN.md](docs/DESIGN.md) | the formulas, the judgment rule, the error bars |
+| [docs/REFERENCES.md](docs/REFERENCES.md) | the source for **every** formula and constant, and when it fails |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | module contracts, data flow, invariants, extension points |
+| [docs/LANDSCAPE.md](docs/LANDSCAPE.md) | what already exists, what is actually left, when to stop |
 | [docs/PRODUCT.md](docs/PRODUCT.md) | users, product ladder, competitive position |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 
@@ -50,7 +53,7 @@ inferpass plan -f examples/qwen3-32b-h100.yaml
 ```text
 | item                          | value                                              |
 | max concurrency within SLO    | 199 (SLO: TTFT ≤ 800 ms, TPOT ≤ 50 ms)             |
-| goodput                       | 13.48 req/s · 6,903 output tok/s                   |
+| goodput                       | 13.81 req/s · 7,070 output tok/s                   |
 | cost                          | $0.12 / 1M output tokens · $0.04 / 1M total tokens |
 | bottleneck                    | kv_memory                                          |
 ```
@@ -64,7 +67,7 @@ hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
 
 Everything else — SLO, prompt/output shape, efficiency factors, price — has an explicit default you can override. `inferpass sweep -f plan.yaml` compares bf16/fp8 × TP 1/2/4/8 and sorts by cost per million tokens.
 
-The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. See [docs/DESIGN.md](docs/DESIGN.md) for the formulas and their error bars.
+The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. [docs/DESIGN.md](docs/DESIGN.md) explains the design, [docs/REFERENCES.md](docs/REFERENCES.md) traces every number to a datasheet or a paper, and [docs/LANDSCAPE.md](docs/LANDSCAPE.md) is honest about which of these calculations someone else already does better.
 
 ## 2. Gate the release
 
@@ -79,8 +82,8 @@ inferpass gate --baseline-name qwen3-32b-h100 --candidate next.json
 # inferpass gate — FAIL
 
 | metric                   | baseline | candidate | delta   | threshold | 95% CI          | verdict |
-| TTFT p95 (ms)            | 402.00   | 540.00    | +34.3%  | 10%       | [+10.8, +88.8]  | FAIL    |
-| TPOT p95 (ms)            | 31.80    | 36.50     | +14.8%  | 10%       | [-15.6, +29.3]  | WARN    |
+| TTFT p95 (ms)            | 402.00   | 540.00    | +34.3%  | 10%       | [+18.0, +55.6]  | FAIL    |
+| TPOT p95 (ms)            | 31.80    | 36.50     | +14.8%  | 10%       | [+0.9, +33.7]   | WARN    |
 | Output throughput (tok/s)| 8,207.00 | 7,180.00  | -12.5%  | 5%        | -               | FAIL    |
 ```
 
@@ -96,7 +99,7 @@ Exit code is `0` for PASS/WARN and `1` for FAIL, so it drops straight into a pip
       --throughput-threshold 5
 ```
 
-When the benchmark JSON contains raw per-request samples, the delta gets a bootstrap 95% confidence interval. A regression whose interval crosses zero is downgraded to WARN instead of blocking on noise.
+When the benchmark JSON contains raw per-request samples, the p95 delta gets a bootstrap 95% confidence interval, recomputed at the same percentile the row reports. A regression whose interval crosses zero is downgraded to WARN instead of blocking on noise — in `examples/bench-candidate-warn.json` a 13.2% TTFT increase lands on a CI of [-0.1, +30.7], which is not enough evidence to block.
 
 ## What it is not
 

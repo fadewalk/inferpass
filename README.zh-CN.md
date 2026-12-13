@@ -43,7 +43,7 @@ inferpass plan -f examples/qwen3-32b-h100.yaml
 ```text
 | 项目                        | 数值                                                |
 | SLO 内最大并发              | 199（SLO：TTFT ≤ 800 ms，TPOT ≤ 50 ms）             |
-| goodput                     | 13.48 req/s · 6,903 output tok/s                    |
+| goodput                     | 13.81 req/s · 7,070 output tok/s                    |
 | 成本                        | $0.12 / 1M 输出 token · $0.04 / 1M 总 token          |
 | 瓶颈                        | kv_memory                                           |
 ```
@@ -57,7 +57,7 @@ hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
 
 SLO、输入输出长度、效率因子、单价都有显式默认值，可以逐项覆盖。`inferpass sweep -f plan.yaml` 会扫 bf16/fp8 × TP 1/2/4/8，按每百万 token 成本排序。
 
-估算器是 roofline 模型：prefill 受算力约束，decode 受带宽约束，KV cache 决定能装多少并发。它刻意偏保守，**采购前必须用实测校准**。公式和误差范围见 [docs/DESIGN.md](docs/DESIGN.md)，字段说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+估算器是 roofline 模型：prefill 受算力约束（FP8 走 FP8 算力通道，不是套 BF16），decode 受带宽约束，KV cache 决定能装多少并发。它刻意偏保守，**采购前必须用实测校准**。设计思路见 [docs/DESIGN.md](docs/DESIGN.md)，每个公式和常数的出处见 [docs/REFERENCES.md](docs/REFERENCES.md)，字段说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
 
 ## 二、给发布装一道门
 
@@ -72,7 +72,7 @@ inferpass gate --baseline-name qwen3-32b-h100 --candidate next.json
 # inferpass gate — FAIL
 
 | 指标                     | 基线     | 候选     | 变化    | 阈值 | 95% 置信区间   | 判定 |
-| TTFT p95 (ms)            | 402.00   | 540.00   | +34.3%  | 10%  | [+10.8, +88.8] | FAIL |
+| TTFT p95 (ms)            | 402.00   | 540.00   | +34.3%  | 10%  | [+18.0, +55.6] | FAIL |
 | TPOT p95 (ms)            | 31.80    | 36.50    | +14.8%  | 10%  | [-15.6, +29.3] | WARN |
 | 输出吞吐 (tok/s)         | 8,207.00 | 7,180.00 | -12.5%  | 5%   | -              | FAIL |
 ```
@@ -125,6 +125,9 @@ PASS/WARN 退出 `0`，FAIL 退出 `1`，可以直接接流水线：
 |---|---|
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | 每个配置字段、默认值、校准步骤、退出码 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 公式、判定逻辑、已知误差源 |
+| [docs/REFERENCES.md](docs/REFERENCES.md) | 每个公式和常数的出处，以及它在什么条件下失效 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块契约、数据流、不变量、扩展点 |
+| [docs/LANDSCAPE.md](docs/LANDSCAPE.md) | 已经有人做了什么、真正剩下什么、什么时候该停 |
 | [docs/PRODUCT.md](docs/PRODUCT.md) | 用户、产品阶梯、竞争位、护城河 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
 

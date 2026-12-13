@@ -1,0 +1,186 @@
+# Architecture
+
+How the pieces fit, what each module is allowed to know, and where to add code
+without breaking the invariants.
+
+The whole system is ~2k lines of Python with one third-party dependency
+(PyYAML). That is a design constraint, not an accident: a release gate has to run
+inside a locked-down CI container, offline, with no daemon.
+
+## 1. Shape
+
+```
+                        ┌──────────────────────────┐
+   plan.yaml  ─────────▶│  schema.py               │  parse + validate
+                        │  dataclasses, no I/O     │  (fail fast, name the field)
+                        └────────────┬─────────────┘
+                                     │ Plan
+                                     ▼
+  catalog.py  ────────▶ ┌──────────────────────────┐
+  GPUs, models          │  estimator.py            │  roofline + constraints
+  (fill defaults)       │  pure functions          │  → Estimate
+                        └────────────┬─────────────┘
+                                     │ Estimate
+                                     ▼
+                        ┌──────────────────────────┐
+                        │  report.py               │  Markdown / dict
+                        └────────────┬─────────────┘
+                                     ▼
+                              stdout / -o file
+
+  bench-*.json ───────▶ ┌──────────────────────────┐
+  (vLLM, GuideLLM,      │  bench.py                │  normalize foreign
+   AIPerf)              │  heuristic JSON walker   │  output → BenchResult
+                        └────────────┬─────────────┘
+                                     │ BenchResult ×2
+                                     ▼
+                        ┌──────────────────────────┐      ┌──────────────┐
+                        │  gate.py                 │◀─────│ baseline.py  │
+                        │  direction + bootstrap   │      │ SQLite store │
+                        └────────────┬─────────────┘      └──────────────┘
+                                     │ GateResult
+                                     ▼
+                              report.py → exit 0/1
+```
+
+Everything above `report.py` is pure: no clock, no network, no filesystem. All
+I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
+
+## 2. Module contracts
+
+| Module | Owns | Must not |
+|---|---|---|
+| `schema.py` | The config contract: `Plan`, `ModelSpec`, `HardwareSpec`, `SLOSpec`, `WorkloadSpec`, `Options`; `validate_plan` | Compute anything. Import `estimator` |
+| `catalog.py` | Reference data for GPUs and models; default filling | Validate user input (that is schema's job) |
+| `estimator.py` | The model: memory, latency, constraints, goodput, cost, bottleneck | Read files, print, exit |
+| `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
+| `baseline.py` | Persisting `BenchResult` rows and reading the latest by name | Interpret metrics |
+| `gate.py` | The verdict: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files or argparse |
+| `report.py` | Rendering `Estimate` / `GateResult` to Markdown | Compute numbers |
+| `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
+
+Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
+bench, gate, baseline, report}`. `estimator` imports `schema` and `catalog`.
+Nothing imports `cli`.
+
+## 3. Flows
+
+### 3.1 `plan`
+
+```
+cli: read YAML
+  → plan_from_dict()        raises ConfigError with the field name
+  → validate_plan()         23 numeric checks, all divisors guarded
+  → resolve_gpu()           fills vram/bw/tflops/price from catalog, keeps overrides
+  → resolve_model()         fills layers/kv_heads/head_dim from catalog
+  → peak_flops(hw, dtype)   FP8 pipe if present, else BF16 + a note
+  → estimate()               memory → prefill → decode → constraints → goodput/cost
+  → render_plan()           Markdown table, or to_dict() for --json
+```
+
+The constraint solve is the interesting part: each SLO constraint is solved
+analytically for `c`, memory gives a fourth bound, and the minimum wins. The name
+of the losing-but-minimum term becomes `bottleneck`, which is what the report
+prints and what a reviewer actually reads.
+
+### 3.2 `gate`
+
+```
+parse baseline ─┐
+                ├─▶ for each metric in METRICS:
+parse candidate ┘      value = metrics()[key] (or extra[...] for cost)
+                       delta = (cand − base) / base
+                       ci    = bootstrap over raw samples at p95 (if ≥20 samples)
+                       severity = _judge(delta, direction, threshold, ci)
+                   any FAIL → FAIL (exit 1)
+                   any WARN → WARN (exit 0)
+                   all missing → WARN
+                   else → PASS
+```
+
+`_judge` is three-band and directional:
+
+| Condition | Verdict |
+|---|---|
+| Within threshold, or moving the good way | `ok` |
+| Beyond threshold, beyond 2×, CI excludes zero | `fail` |
+| Beyond threshold but ≤2×, or CI includes zero | `warn` |
+| Beyond threshold, no raw samples, beyond 2× | `fail` |
+
+The "and" is the whole design: a 34% regression measured on 40 requests is a
+warning, because the p95 interval still touches zero. A gate that fires on noise
+gets deleted from the pipeline, and then protects nothing.
+
+### 3.3 `baseline save` / `gate --baseline-name`
+
+```
+save:   BenchResult → to_dict() → JSON → SQLite row (name, created_at, fingerprint, metrics_json)
+latest: SELECT ... WHERE name = ? ORDER BY id DESC LIMIT 1 → BenchResult
+```
+
+The fingerprint is the plan hash, stored but not enforced. It answers "was this
+baseline measured under the same config?" without blocking a legitimate re-baseline.
+
+## 4. Invariants
+
+These hold everywhere and are the things to check when changing code:
+
+1. **A `Plan` that passed `plan_from_dict` cannot divide by zero.** Every check in
+   `validate_plan` exists to protect a divisor or an SLO comparison.
+2. **`estimate()` never prints and never exits.** Errors are exceptions; the CLI
+   maps them to exit 2.
+3. **`gate.compare()` never reads a file.** It takes two `BenchResult` objects.
+   This is what makes it testable without fixtures.
+4. **Exit codes are a contract:** `0` = PASS or WARN, `1` = FAIL, `2` = usage or
+   config error. CI depends only on this.
+5. **A metric absent from both sides is omitted, not zero-filled.** A missing
+   row must never look like a pass.
+6. **Goodput counts only SLO-compliant work.** If the SLO is infeasible, it is 0.
+7. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
+   Mixing them is the most common review comment.
+
+## 5. Extension points
+
+| Want to add | Touch | Watch out for |
+|---|---|---|
+| A new benchmark format | `bench.py`: add key patterns to `TTFT_KEYS` / `TPOT_KEYS` / `TPUT_KEYS`, or a dedicated parser selected by a top-level discriminator | Keep the heuristic fallback; do not require a schema version |
+| A new GPU | `catalog.py` `GPUS` row + alias | Dense numbers only; include the datasheet link in the PR |
+| A new model | `MODELS` entry: params, layers, hidden, kv_heads, head_dim; `active_params_b` for MoE; `use_mla` for latent attention | Verify `kv_heads × head_dim` against the HF config's `num_key_value_heads × head_dim` |
+| A new metric in the gate | `gate.METRICS` tuple + `_metric_value` if it lives outside `metrics()` | Declare its direction. A metric without a direction is a bug |
+| A new estimator term | `estimator.estimate()` + a formula entry in `REFERENCES.md` + a test that pins the direction of the effect | Never add a magic constant without a calibration note |
+| A new cost basis | `schema.Options.cost_basis` + `estimate()` billing block | Update F8 in REFERENCES.md |
+
+## 6. Deliberate omissions
+
+| Not done | Why |
+|---|---|
+| No `pydantic` / `click` / `rich` | A CI container should need `pip install` and nothing else. One dependency, PyYAML |
+| No async, no threads | The workload is one plan and two JSON files; concurrency would add failure modes for no throughput |
+| No server / API | The gate is a process that exits. A service would need auth, multi-tenancy, storage — a different product |
+| No plugin system | Three parsers in one file are easier to read than a registry. Add the registry when there are ten |
+| No automatic re-baselining | Re-baselining after a failure is how regressions become the new normal. It stays a human decision |
+| No CI workflow in this repo | The local test suite is the gate; the user runs it. See `inferpass gate --help` for wiring it in their pipeline |
+
+## 7. Testing strategy
+
+- `tests/test_estimator.py` — model behaviour: fit, TP scaling, monotonicity
+  (tighter SLO never increases concurrency), sweep ordering.
+- `tests/test_gate.py` — end-to-end on the three example benchmark files:
+  self-comparison passes, moderate regression warns, large regression fails, CI
+  is reported, all-missing is never a pass.
+- `tests/test_correctness.py` — one test per correction made in 0.2: FP8 compute,
+  no-FP8 hardware, cost basis, infeasible SLO, attention FLOPs, validation,
+  MLA refusal, throughput fallback, p95 bootstrap.
+
+Rule: a bug fix gets a test that fails before the fix. A new formula gets a test
+that asserts the *direction* of its effect, not just a number.
+
+## 8. Security and blast radius
+
+- Reads two files given on the command line; writes one Markdown/JSON file and one
+  SQLite database. No network, no subprocess, no eval.
+- YAML is parsed with `safe_load`.
+- The SQLite path comes from `--db` or `INFERPASS_DB`; no path is derived from
+  file content.
+- Reports contain model names and numbers only — no prompts, no tokens, no URLs.
+  Safe to paste into a PR.

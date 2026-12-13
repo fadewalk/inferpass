@@ -243,8 +243,8 @@
 <span class="fail"># inferpass gate — FAIL</span>
 
 <span class="dim">metric                    baseline    candidate   delta    95% CI            verdict</span>
-TTFT p95 (ms)             <span class="val">402.00</span>      <span class="val">540.00</span>      <span class="fail">+34.3%</span>   <span class="dim">[+10.8, +88.8]</span>   <span class="fail">FAIL</span>
-TPOT p95 (ms)             <span class="val">31.80</span>       <span class="val">36.50</span>       <span class="warn">+14.8%</span>   <span class="dim">[-15.6, +29.3]</span>   <span class="warn">WARN</span>
+TTFT p95 (ms)             <span class="val">402.00</span>      <span class="val">540.00</span>      <span class="fail">+34.3%</span>   <span class="dim">[+18.0, +55.6]</span>   <span class="fail">FAIL</span>
+TPOT p95 (ms)             <span class="val">31.80</span>       <span class="val">36.50</span>       <span class="warn">+14.8%</span>   <span class="dim">[+0.9, +33.7]</span>    <span class="warn">WARN</span>
 output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val">7,180.00</span>    <span class="fail">-12.5%</span>   <span class="dim">—</span>                 <span class="fail">FAIL</span>
 
 <span class="dim">exit code 1 — the rollout is blocked until this is explained or accepted</span></pre>
@@ -295,6 +295,11 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
               <td data-i18n="r1_c1">Telemetry</td>
               <td data-i18n-html="r1_c2">DCGM, vLLM <code>/metrics</code>, Prometheus</td>
               <td data-i18n="r1_c3">Nothing. It consumes the same signals.</td>
+            </tr>
+            <tr>
+              <td data-i18n="r1b_c1">Capacity planning</td>
+              <td data-i18n="r1b_c2">llm-d-planner, LLMcalc</td>
+              <td data-i18n-html="r1b_c3">Nothing. Use them. <code>plan</code> exists only to give the gate an SLO budget and an expected value.</td>
             </tr>
             <tr>
               <td data-i18n="r2_c1">Load</td>
@@ -356,7 +361,7 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
 <pre><span class="dim">$</span> inferpass plan -f examples/qwen3-32b-h100.yaml
 
 max concurrency in SLO   <span class="ok">199</span>
-goodput                  <span class="ok">13.48 req/s</span> · 6,903 tok/s
+goodput                  <span class="ok">13.81 req/s</span> · 7,070 tok/s
 cost                     <span class="ok">$0.12</span> / 1M output tokens
 bottleneck               kv_memory
 
@@ -426,6 +431,9 @@ const I18N = {
     r1_c1: "Telemetry",
     r1_c2: 'DCGM, vLLM <code>/metrics</code>, Prometheus',
     r1_c3: "Nothing. It consumes the same signals.",
+    r1b_c1: "Capacity planning",
+    r1b_c2: "llm-d-planner, LLMcalc",
+    r1b_c3: "Nothing. Use them. <code>plan</code> exists only to give the gate an SLO budget and an expected value.",
     r2_c1: "Load",
     r2_c2: "vLLM bench, GuideLLM, AIPerf",
     r2_c3: "Nothing. It judges their output instead of generating load.",
@@ -481,6 +489,9 @@ const I18N = {
     r1_c1: "遥测",
     r1_c2: 'DCGM、vLLM <code>/metrics</code>、Prometheus',
     r1_c3: "不做什么。它消费的是同一批信号。",
+    r1b_c1: "容量规划",
+    r1b_c2: "llm-d-planner、LLMcalc",
+    r1b_c3: "不做什么。用它们就好。<code>plan</code> 只为 gate 提供一个 SLO 预算和一个预期值。",
     r2_c1: "压测",
     r2_c2: "vLLM bench、GuideLLM、AIPerf",
     r2_c3: "不做什么。它评判它们的输出，而不是自己造负载。",

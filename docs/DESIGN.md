@@ -4,6 +4,10 @@ This document is the specification behind the numbers. It exists so that a
 reviewer can argue with the model instead of trusting a black box, and so that
 two teams comparing results are at least comparing the same definitions.
 
+Sources for every formula and constant, and the conditions under which each one
+stops being true, are in [REFERENCES.md](REFERENCES.md). This file explains the
+*design*; that one explains the *provenance*.
+
 ## 1. Goodput, not throughput
 
 Throughput counts every completed request. Goodput counts only the requests
@@ -33,7 +37,8 @@ both SLOs, never from peak throughput.
 | `W` | weight bytes = `P · b` | bytes |
 | `K` | KV bytes per token = `2 · L · n_kv · d_head · b` | bytes/token |
 | `BW` | HBM bandwidth | bytes/s |
-| `F` | dense BF16 FLOPS | FLOP/s |
+| `H` | hidden size | count |
+| `F` | dense peak FLOPS **for the dtype in use** (FP8 pipe when the part has one) | FLOP/s |
 | `tp` | tensor parallel degree | count |
 | `c` | concurrent sequences | count |
 | `ctx` | average context held during decode = `prompt + output/2` | tokens |
@@ -57,10 +62,20 @@ instead of returning a plausible-looking zero.
 ## 4. TTFT (prefill, compute bound)
 
 ```
-prefill_flops = 2 · P_active · prompt_tokens
-ttft_base = prefill_flops / (F · tp · prefill_efficiency)
-ttft(c)   = ttft_base · (1 + queue_factor · (c − 1) / 8)
+mlp_flops       = 2 · P_active · prompt_tokens
+attention_flops = 4 · L · prompt_tokens² · H
+ttft_base       = (mlp_flops + attention_flops) / (F · tp · prefill_efficiency)
+ttft(c)         = ttft_base · (1 + queue_factor · (c − 1) / 8)
 ```
+
+Attention is not linear in prompt length: per layer, `Q·Kᵀ` and `scores·V` cost
+`2 · 2 · n² · d_head · heads`, which reduces to `4 · n² · H`. It is a rounding
+error at 1k tokens and about 15% of prefill at 8k, which is why long-context plans
+degrade faster than "double the prompt, double the time".
+
+`F` is the dense peak for the dtype actually used. On Hopper and Blackwell FP8
+has its own pipe at twice the BF16 rate; on Ampere and consumer Ada it does not,
+and the estimator keeps the BF16 rate rather than pretending.
 
 The queue term is an empirical stand-in for scheduler and prefill contention. It
 is the weakest part of the model and the first thing to calibrate: run the same
@@ -106,20 +121,32 @@ than silently clamped.
 
 ```
 e2e         = ttft + tpot · output_tokens
-goodput_req = c / e2e
+goodput_req = c / e2e                      (0 if the SLO is infeasible)
 goodput_out = goodput_req · output_tokens
-usd_per_m_output = hourly_usd · count · 1e6 / (goodput_out · 3600)
-usd_per_m_total  = hourly_usd · count · 1e6 / (goodput_req · (prompt+output) · 3600)
+billed_gpus = tp      when cost_basis = "tp"     (default)
+            = count   when cost_basis = "count"
+usd_per_m_output = price_per_gpu_hour · billed_gpus · 1e6 / (goodput_out · 3600)
+usd_per_m_total  = price_per_gpu_hour · billed_gpus · 1e6 / (goodput_req · (prompt+output) · 3600)
 ```
 
-Two deliberate choices:
+Three deliberate choices:
 
-1. **Output tokens are the denominator by default**, because that is the basis
+1. **Charge the GPUs actually used (`cost_basis: tp`).** A TP=2 shard on an
+   8-GPU node consumes 2 GPU-hours, not 8. Charging the whole node for every row
+   makes a TP sweep meaningless: wide TP looks cheap because a narrow shard is
+   billed like a full node. If the node is dedicated and the remaining GPUs
+   cannot host another replica, set `cost_basis: count` — the report prints the
+   basis it used.
+2. **Output tokens are the denominator by default**, because that is the basis
    most API price lists use and the basis a product team budgets against.
-2. **Prefill tokens are excluded from the output denominator.** They consume
+3. **Prefill tokens are excluded from the output denominator.** They consume
    compute but do not produce billable output. Reporting one blended number
    hides the fact that long prompts can dominate cost at low output lengths;
    `usd_per_m_total` is provided separately when you need that view.
+
+If no concurrency meets the SLO, `goodput` is `0` and the `$/M` figures are
+reported as undefined rather than infinite. A price per token only means
+something for work that is actually acceptable to the user.
 
 Compare `usd_per_m_output` against an API price only after adding your own
 utilisation. A dedicated cluster running at 20% utilisation has an effective
@@ -145,14 +172,20 @@ delta = (candidate − baseline) / baseline · 100
 Verdicts:
 
 - `OK` — inside the threshold, or moved in the good direction.
-- `WARN` — outside the threshold but not conclusive: either the change is
-  smaller than 2× the threshold, or the bootstrap interval crosses zero.
-- `FAIL` — outside the threshold **and** either larger than 2× the threshold or
-  supported by a confidence interval that excludes zero.
+- `WARN` — outside the threshold but not conclusive: the change is no larger than
+  2× the threshold, or the bootstrap interval crosses zero.
+- `FAIL` — outside the threshold, larger than 2× the threshold, **and** (when a
+  bootstrap interval exists) that interval excludes zero.
 
-The bootstrap resamples the raw per-request TTFT/TPOT arrays 1,000 times, which
-is why raw samples matter: without them the verdict is a point estimate and
-should be treated as weaker evidence.
+All three conditions are required. A 34% regression measured on 40 requests is a
+warning, because the p95 interval still touches zero; the same regression on 300
+requests blocks. That asymmetry is the point.
+
+The bootstrap resamples the raw per-request TTFT/TPOT arrays 1,000 times and
+recomputes the **p95 delta** each iteration — the same statistic the row reports.
+Resampling the mean would answer a different question than the one being decided.
+Without raw samples the verdict is a point estimate with the 2× rule as fallback,
+and should be treated as weaker evidence.
 
 `WARN` exits `0` on purpose. A gate that fails on every 11% wobble gets disabled
 by the second week; a gate that fails on a 34% regression with a positive

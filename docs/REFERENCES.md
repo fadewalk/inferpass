@@ -1,0 +1,285 @@
+# References: where every number comes from
+
+Every formula and constant in the estimator is listed here with its source, the
+approximation it makes, and the conditions under which it stops being true.
+
+If a number in the code is not traceable to this document, that is a bug. Add
+the entry before the code, not after.
+
+## 1. Terms
+
+| Term | Definition used here | Source |
+|---|---|---|
+| **TTFT** | Time from request arrival to the first output token, including queueing and prefill | [NVIDIA AIPerf docs](https://docs.nvidia.com/aiperf/v0.13.0/getting-started/ai-perf-comprehensive-llm-benchmarking), [Edinburgh course notes](https://opencourse.inf.ed.ac.uk/sites/default/files/2026-10/model_inference_systems.pdf) |
+| **TPOT** | Time per output token, averaged over one request; the same quantity as ITL/TBT when no speculation is used | same |
+| **Goodput** | Requests per second that meet **every** SLO constraint. Not throughput | [AIPerf](https://docs.nvidia.com/aiperf/v0.13.0/getting-started/ai-perf-comprehensive-llm-benchmarking) (cites DistServe), [IETF draft: Inference_Goodput](https://www.ietf.org/archive/id/draft-calabria-bmwg-ai-fabric-terminology-02.html) |
+| **SLO / attainment** | The latency budget a request must satisfy, and the fraction of requests that must satisfy it | standard SRE usage |
+
+Why this matters: a system at saturation can hold raw throughput near peak while
+goodput collapses toward zero, because queued requests miss TTFT. Throughput
+tells you what the machine did; goodput tells you what the user got. This is the
+single most important distinction in the tool, and the reason `infeasible_slo`
+reports goodput 0 instead of "throughput at concurrency 1".
+
+## 2. Formulas
+
+Notation: `P` total parameters, `P_a` active parameters (MoE), `L` layers,
+`H` hidden size, `H_kv` KV heads, `D` head dim, `b` bytes per element,
+`c` concurrency, `n` prompt tokens, `o` output tokens, `TP` tensor parallel
+degree, `BW` HBM bandwidth, `F` dense peak FLOPS.
+
+### F1 — Weight memory
+
+```
+weights_bytes = P × 1e9 × b
+weights_per_gpu = weights_bytes / TP
+```
+
+Approximation: parameters are counted as 10^9 each; embeddings and the LM head
+are assumed to shard like everything else. Real engines often replicate the
+embedding table, so this is mildly optimistic for small TP on large vocabularies.
+
+### F2 — KV cache per token
+
+```
+kv_bytes_per_token = 2 × L × H_kv × D × b
+```
+
+Source: vLLM, verbatim in both places —
+
+- [Inside vLLM: Anatomy of a High-Throughput LLM Inference System](https://vllm.ai/blog/2025-09-05-anatomy-of-vllm):
+  `2 (key/value) * block_size * num_kv_heads * head_size * dtype_num_bytes`
+- [vLLM KV cache interface](https://docs.vllm.ai/en/v0.9.1/api/vllm/v1/kv_cache_interface.html):
+  `page_size_bytes = coef * block_size * num_kv_heads * head_size * dtype_size`,
+  where `coef = 1` for MLA and `2` otherwise
+- [vLLM-Omni memory guide](https://docs.vllm.ai/projects/vllm-omni/en/stable/configuration/gpu_memory_utilization/):
+  `batch × seq × hidden × layers × 2 × dtype_size` (the MHA form, where
+  `H = H_kv × D`)
+
+**Not valid for MLA.** DeepSeek-style latent attention stores one compressed
+latent vector per token instead of a K and a V per head — roughly an order of
+magnitude smaller. The catalog marks such models `use_mla: true` and validation
+refuses them rather than emitting a wrong number.
+
+**Not valid for hybrid/sliding-window models** (gpt-oss, Gemma 2/3, Jamba).
+Those reserve KV only for the last `sliding_window` tokens on some layers; our
+number is then an upper bound.
+
+### F3 — Usable memory per GPU
+
+```
+usable = VRAM × gpu_mem_util − weights_per_gpu − overhead_gb
+```
+
+Source for the shape: vLLM's `gpu_memory_utilization` accounting
+([vLLM-Omni guide](https://docs.vllm.ai/projects/vllm-omni/en/stable/configuration/gpu_memory_utilization/)):
+a budget of `total × utilization`, from which weights, activations, CUDA graphs
+and runtime overhead are subtracted before the KV cache gets the rest.
+
+We collapse activations + CUDA graphs + non-torch allocations into one
+`overhead_gb` (default 2 GiB). For long-context or large-batch serving this
+underestimates overhead; raise it, or calibrate against a startup log that prints
+the real KV pool size.
+
+### F4 — Sequences that fit in KV
+
+```
+max_seqs_by_memory = (usable / kv_bytes_per_token) × kv_watermark / (n + o)
+```
+
+Peak-footprint accounting: every in-flight sequence is assumed to hold its full
+prompt **and** full output simultaneously. This is conservative — a request that
+just started holds almost nothing — but it matches what a paged allocator must be
+able to guarantee at the worst moment. `kv_watermark` (0.95) leaves room for the
+allocator's block fragmentation.
+
+### F5 — TTFT (prefill, compute bound)
+
+```
+mlp_flops       = 2 × P_a × 1e9 × n
+attention_flops = 4 × L × n² × H
+ttft_base       = (mlp_flops + attention_flops) / (F × TP × η_prefill)
+ttft(c)         = ttft_base × (1 + queue_factor × (c − 1) / 8)
+```
+
+The `2 × P` term is the standard forward-pass count (2 FLOPs per parameter per
+token), see the roofline framing in [Williams, Waterman & Patterson, CACM 2009](https://cacm.acm.org/research/roofline-an-insightful-visual-performance-model-for-multicore-architectures/)
+for why a compute roof is the right bound in this regime.
+
+The attention term is the per-layer cost of `Q·Kᵀ` and `scores·V`:
+`2 × (2 × n² × D) × H_heads`, which reduces to `4 × L × n² × H`. It is ~2% of
+prefill at 1k tokens and ~15% at 8k, which is exactly why long-context planning
+feels worse than linear.
+
+**`F` is the dense peak for the dtype in use.** Hopper and Blackwell have a
+separate FP8 pipe at 2× the BF16 rate; Ampere and consumer Ada do not, and there
+the code uses the BF16 rate and says so in the notes. Using sparse (2×) numbers
+would double-count.
+
+**The queue term is empirical, not physical.** `queue_factor` (default 0.15,
+meaning "each 8 in-flight requests adds 15% of base prefill time") is a
+calibration knob, not a queueing model. A real M/G/1 or processor-sharing model
+would be better; see the Fleet Sim entry in [LANDSCAPE.md](LANDSCAPE.md) for a
+tool that simulates queues properly.
+
+### F6 — TPOT (decode, bandwidth bound)
+
+```
+tpot(c) = (weights_per_gpu + c × kv_bytes_per_token × (n + o/2) / TP) / (BW × η_decode)
+```
+
+Each decode step re-reads all weights plus the KV cache of every in-flight
+sequence, and is bounded by HBM bandwidth. This is the standard roofline
+argument for decode and matches the multi-user roofline form used in
+[teaching material on LLM serving](https://es.d2l.ai/slides/pytorch/chapter_appendix-tools-for-deep-learning/model-serving.pdf).
+
+`n + o/2` is the average context held during generation. Note the deliberate
+inconsistency with F4: memory is sized for the **peak** footprint (n + o), while
+TPOT is computed at the **average** footprint. Being conservative on capacity and
+realistic on latency is the right trade; it is not an accident.
+
+### F7 — Goodput
+
+```
+e2e(c)      = ttft(c) + tpot(c) × o
+goodput     = c / e2e(c)          when c meets every SLO
+goodput     = 0                   otherwise
+```
+
+Closed-loop assumption: `c` requests are always in flight, so request rate is
+`concurrency / latency`. This is Little's law applied to a fixed-concurrency
+service — the same assumption a load balancer with a connection cap creates.
+
+By the definition in §1, if no concurrency satisfies the SLO, goodput is zero.
+Earlier versions reported the c=1 throughput here; that was a definition error.
+
+### F8 — Unit cost
+
+```
+billed_gpus  = TP            (cost_basis: "tp", default)
+             = hardware.count (cost_basis: "count")
+hourly       = price_per_gpu_hour × billed_gpus
+cost_per_1M_output = hourly × 1e6 / (goodput_output_tokens_per_s × 3600)
+```
+
+Charging `TP` GPUs is what makes a TP sweep meaningful: a 2-way shard on an
+8-GPU node consumes 2 GPU-hours of capacity, not 8. If the node is dedicated and
+the other 6 GPUs cannot serve a second replica, set `cost_basis: count` — the
+report prints which basis was used.
+
+### F9 — Binding constraint
+
+Each SLO yields a closed-form maximum concurrency (F5 and F6 solved for `c`),
+and memory yields F4. The answer is the minimum, and the bottleneck is the name
+of the term that produced it. This is why the report can say *why* capacity is
+what it is instead of only *what* it is.
+
+## 3. Hardware constants
+
+All values are **dense** peaks. Vendor pages quote sparse numbers (usually 2×)
+in the headline; a serving engine executes dense GEMMs.
+
+| GPU | VRAM | BW (GB/s) | BF16 dense (TFLOPS) | FP8 dense (TFLOPS) | Source |
+|---|---|---|---|---|---|
+| H100 SXM | 80 GB | 3350 | 989 | 1979 | [NVIDIA H100](https://www.nvidia.com/en-us/data-center/h100/), [PNY datasheet](https://www.pny.com/File%20Library/Company/Support/Product%20Brochures/NVIDIA%20Data%20Center%20GPUs/english/nvidia-h100-datasheet.pdf) |
+| H100 PCIe | 80 GB | 2000 | 756 | 1513 | same |
+| H200 SXM | 141 GB | 4800 | 989 | 1979 | NVIDIA datasheet |
+| B200 SXM | 192 GB | 8000 | 2250 | 4500 | NVIDIA datasheet |
+| A100 SXM | 80 GB | 2039 | 312 | — | NVIDIA datasheet (no FP8 pipe) |
+| A100 PCIe | 80 GB | 1935 | 312 | — | same |
+| L40S | 48 GB | 864 | 362 | 733 | NVIDIA datasheet |
+| L4 | 24 GB | 300 | 121 | 242 | NVIDIA datasheet |
+| RTX 4090 | 24 GB | 1008 | 165 | — | consumer Ada, no FP8 pipe |
+| MI300X | 192 GB | 5300 | 1300 | 2615 | AMD datasheet |
+
+The H100 row is the one worth checking by hand: NVIDIA's page lists
+`BFLOAT16 Tensor Core 1,979` with a footnote for sparsity, so the dense number is
+989 — which is what appears here and what makes FP8 1979, not 3958.
+
+Prices are **reference on-demand rates**, not quotes. They are wrong for any
+contract with a discount, and they are wrong for reserved capacity. Override
+`hardware.hourly_usd`.
+
+## 4. Efficiency factors
+
+`prefill_efficiency` (0.45), `decode_efficiency` (0.72) and `queue_factor`
+(0.15) are **calibration parameters**, not physical constants. They absorb:
+kernel launch overhead, unfused ops, TP communication, attention kernel
+efficiency, memory access patterns, and the gap between peak and achievable HBM
+bandwidth.
+
+Do not "improve" them by intuition. Fit them:
+
+1. Run one benchmark on the target hardware with the target engine.
+2. `inferpass plan -f plan.yaml --json` for the prediction.
+3. Adjust `decode_efficiency` until predicted TPOT matches measured TPOT at the
+   same concurrency; adjust `prefill_efficiency` the same way for TTFT;
+   adjust `queue_factor` from the TTFT growth between low and high concurrency.
+4. Record the triple in the plan file, next to the measurement it came from.
+
+The `calibration report` issue template exists to collect exactly these triples
+so the defaults can improve over time.
+
+## 5. Known error sources
+
+Ranked by how badly they can mislead a procurement decision.
+
+| # | Source | Direction | Mitigation |
+|---|---|---|---|
+| 1 | Efficiency factors are not calibrated for your engine/GPU | ±50% on TTFT/TPOT | Calibrate (see §4) |
+| 2 | Prefill estimate uses a linear queue term | Underestimates TTFT under bursty load | Use a simulator for burst analysis |
+| 3 | No chunked prefill, prefix caching or speculative decoding | Pessimistic if you use them | Model them by calibrating against the real config |
+| 4 | Activation/CUDA-graph memory collapsed into 2 GiB | Optimistic KV pool on long context or big batches | Raise `overhead_gb`, or read the engine's startup log |
+| 5 | MoE expert-parallel communication not modelled | Optimistic TTFT/TPOT for large MoE | Calibrate; treat as a lower bound |
+| 6 | Peak bandwidth, not achievable bandwidth | Handled by `decode_efficiency` | Keep it a fitted value |
+| 7 | SLO checked against steady-state averages, but stated as p95 | Optimistic: real p95 > mean | Treat the SLO verdict as "mean meets it"; the gate is where tails live |
+| 8 | No PD disaggregation, no multi-node, no network | Not applicable for single-node plans | Out of scope, stated |
+| 9 | Weight bytes ignore embedding replication and quantization metadata | Optimistic for small TP | Use `overhead_gb` as a slack term |
+| 10 | Prices are list prices | Optimistic or pessimistic depending on your discount | Override |
+
+If a number matters to a purchase, it must come from a measurement, not from
+`plan`. `plan` exists to tell you which measurement is worth running.
+
+## 6. Bibliography
+
+**Method**
+
+- Williams, Waterman, Patterson. *Roofline: An Insightful Visual Performance
+  Model for Multicore Architectures.* CACM 52(4), 2009.
+  [doi:10.1145/1498765.1498785](https://cacm.acm.org/research/roofline-an-insightful-visual-performance-model-for-multicore-architectures/)
+- DistServe: *Disaggregating Prefill and Decoding for Goodput-optimized LLM
+  Serving.* The origin of the goodput framing used by NVIDIA's tooling.
+- Kaplan et al. *Scaling Laws for Neural Language Models.* The `2N` FLOPs-per-token
+  forward-pass count used in F5.
+- Little's law, for the closed-loop request-rate assumption in F7.
+
+**Engine and metrics**
+
+- [Inside vLLM: Anatomy of a High-Throughput LLM Inference System](https://vllm.ai/blog/2025-09-05-anatomy-of-vllm)
+- [vLLM KV cache interface](https://docs.vllm.ai/en/v0.9.1/api/vllm/v1/kv_cache_interface.html)
+- [vLLM-Omni: GPU memory calculation](https://docs.vllm.ai/projects/vllm-omni/en/stable/configuration/gpu_memory_utilization/)
+- [vLLM benchmark CLI](https://docs.vllm.ai/en/latest/benchmarking/cli/) — the
+  `--max-concurrency` guidance and the `kv_cache_size / max_model_len` rule
+- [NVIDIA AIPerf: goodput and SLA thresholds](https://docs.nvidia.com/aiperf/v0.13.0/getting-started/ai-perf-comprehensive-llm-benchmarking)
+- [IETF draft: benchmarking terminology for AI fabrics](https://www.ietf.org/archive/id/draft-calabria-bmwg-ai-fabric-terminology-02.html) —
+  the `Inference_Goodput` definition, which explicitly counts only requests that
+  complete without preemption or error
+
+**Hardware**
+
+- [NVIDIA H100 product page](https://www.nvidia.com/en-us/data-center/h100/)
+- [H100 datasheet (PNY mirror, with sparsity footnotes)](https://www.pny.com/File%20Library/Company/Support/Product%20Brochures/NVIDIA%20Data%20Center%20GPUs/english/nvidia-h100-datasheet.pdf)
+
+## 7. Landscape sources
+
+The competitor claims in [LANDSCAPE.md](LANDSCAPE.md) come from:
+
+- <https://pypi.org/project/llm-d-planner/>
+- <https://pypi.org/project/llmtest-perf/>
+- <https://github.com/vllm-project/perf-eval>
+- <https://vllm-project.github.io/2026/07/16/keeping-vllm-production-quality.html>
+- <https://docs.vllm.ai/en/latest/benchmarking/dashboard/>
+- <https://electromech.cloud/llm-infrastructure-planning-tool/>
+- <https://crates.io/crates/llmfit/0.9.35>
+- <https://vllm-sr.ai/docs/fleet-sim/use-cases/>
+- <https://machine.dev/docs/use-cases/language-model-arena/>
