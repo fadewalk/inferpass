@@ -47,6 +47,7 @@ class BenchResult:
             "request_throughput": self.request_throughput,
             "output_throughput": self.output_throughput,
             "total_token_throughput": self.total_token_throughput,
+            "extra": self.extra,
             "raw_samples": {
                 "ttft": len(self.raw_ttft_ms),
                 "tpot": len(self.raw_tpot_ms),

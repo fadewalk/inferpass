@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import List
+from typing import Any, List
 
 from .estimator import Estimate
 from .gate import GateResult
 from .schema import Plan
+from .trend import MetricTrend
 
 VERDICT_BADGE = {"PASS": "PASS", "WARN": "WARN", "FAIL": "FAIL"}
 
@@ -201,6 +202,81 @@ def render_sweep(estimates: List[Estimate]) -> str:
         "",
         "The cheapest row is not automatically the right one: check that it still "
         "meets the SLO at your target QPS with headroom for burst.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_trend(
+    trends: List[MetricTrend],
+    name: str,
+    records: List[Any],
+    threshold: Optional[float],
+    min_run: int,
+) -> str:
+    creep = [t for t in trends if t.verdict == "creep"]
+    headline = "CREEP" if creep else "STABLE"
+    first_seen = records[0].created_at if records else "-"
+    last_seen = records[-1].created_at if records else "-"
+
+    rows = []
+    for t in trends:
+        rows.append(
+            [
+                t.label,
+                _f(t.first, 2),
+                _f(t.last, 2),
+                "-" if t.cumulative_pct is None else f"{t.cumulative_pct:+.1f}%",
+                str(t.run_length),
+                "-" if t.run_pct is None else f"{t.run_pct:+.1f}%",
+                t.verdict.upper(),
+            ]
+        )
+
+    lines = [
+        f"# inferpass trend — {headline}",
+        "",
+        f"- baseline: `{name}`",
+        f"- runs: {len(records)} ({first_seen} → {last_seen})",
+        f"- rule: {min_run}+ consecutive steps in the same direction, totalling "
+        + (
+            f"more than {threshold:.0f}% for every metric"
+            if threshold is not None
+            else "more than 10% for latency/cost and 5% for throughput"
+        ),
+        "",
+        _table(
+            ["metric", "first", "latest", "cumulative", "steps", "run total", "verdict"],
+            rows,
+        ),
+    ]
+
+    if creep:
+        lines += [
+            "",
+            "## Why this is a fail",
+            "",
+            "No single step crossed the gate threshold, which is exactly why it "
+            "went unnoticed. The direction is consistent and the total is past "
+            "the budget: this is drift, not noise.",
+            "",
+            "## Suggested action",
+            "",
+            "1. Compare the earliest and latest runs directly with `inferpass gate`.",
+            "2. Bisect across the release list rather than inside one release: "
+            "engine version, precision, scheduler flags, driver, node generation.",
+            "3. If the drift is accepted, raise the SLO budget explicitly instead "
+            "of letting the baseline drift into it.",
+        ]
+    else:
+        lines += [
+            "",
+            "No metric shows a sustained one-directional drift beyond its budget. "
+            "Run this after every accepted release to keep the signal meaningful.",
+        ]
+    lines += [
+        "",
+        "> Insufficient means fewer than "
+        f"{min_run} usable runs for that metric, not that it is healthy.",
     ]
     return "\n".join(lines) + "\n"
 

@@ -58,9 +58,19 @@ The gap that remains is narrow and specific:
    from "no longer meets the contract".
 4. **Engine-neutral.** One JSON normalizer for vLLM, GuideLLM and AIPerf; the
    judgment layer does not care which engine produced the numbers.
+5. **It reads the sequence, not the pair.** Every tool above compares two runs,
+   or one run against a fixed threshold. None of them asks how many times in a
+   row the service got worse. `inferpass trend` fails on cumulative drift: three
+   or more consecutive steps in the same direction totalling more than the
+   metric's budget. Six releases at +3% each pass every gate and end up 16%
+   slower — that is the failure mode SRE teams actually live with, because no
+   single change is wrong. It costs one query over the local baseline store,
+   which is the only reason that store exists.
 
-None of the four is individually novel. The combination is what is not on the
-market as of 2026-12.
+None of the five is individually novel. The combination is what is not on the
+market as of 2026-12, and (5) is the hardest for the others to copy: a tool that
+only ever sees two files has no history to reason about, and asking users to
+upload their whole release history is a different product.
 
 ## When this project should stop
 
@@ -71,7 +81,11 @@ Honest shutdown conditions. If any of these happens, the reason to exist is gone
 - llm-d-planner adds a "compare two benchmark files" mode with an exit code.
 - llmtest-perf adds parsers for foreign benchmark output plus a $/M-token column.
 
-Watching these three is more useful than watching generic "LLM observability"
+A fourth: llmtest-perf or vLLM's dashboard adds history-based drift detection
+over stored runs. Today neither keeps a local baseline store, so this is the
+least likely of the four, and the one worth re-checking every quarter.
+
+Watching these four is more useful than watching generic "LLM observability"
 startups, which are not in this layer.
 
 ## Positioning, in one sentence

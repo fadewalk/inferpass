@@ -67,8 +67,11 @@ def save(
     result: BenchResult,
     db_path: str = DEFAULT_DB,
     fingerprint: Optional[str] = None,
+    created_at: Optional[str] = None,
 ) -> BaselineRecord:
-    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    """`created_at` exists for backfilling history from CI artifacts; leave it
+    unset for a normal save."""
+    created = created_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload = json.dumps(result.to_dict(), sort_keys=True)
     conn = _connect(db_path)
     try:
@@ -135,5 +138,6 @@ def _row_to_record(row) -> Optional[BaselineRecord]:
         request_throughput=data.get("request_throughput"),
         output_throughput=data.get("output_throughput"),
         total_token_throughput=data.get("total_token_throughput"),
+        extra=data.get("extra") or {},
     )
     return BaselineRecord(record_id, name, created, fingerprint, result)

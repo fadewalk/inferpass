@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here.
 
+## [0.3.0] - 2026-12-13
+
+The first feature that needs history rather than two files.
+
+### Added
+
+- **`inferpass trend --name <baseline>`** detects cumulative drift: three or more
+  consecutive steps in the same direction totalling more than the metric's budget
+  (10% for TTFT/TPOT/$ per 1M tokens, 5% for throughput). Six releases at +3%
+  each pass every gate and end up 16% slower; this is the failure mode the gate
+  cannot see by construction.
+- `--threshold` overrides every metric's budget, `--min-run` sets the step count,
+  `--window` limits the history, `--fail-on-creep` turns detection into an exit
+  code for a scheduled job, `--json` for machines.
+- A recovery or a flat run ends the streak, so one bad release does not poison
+  the history. `improving` is reported and never fails.
+- `Cost drift` now works end-to-end: `BenchResult.to_dict()` persists `extra`, so
+  a stored baseline keeps `cost_per_million_output_tokens`.
+
+### Changed
+
+- `trend.analyze(threshold=None)` keeps per-metric budgets instead of applying
+  one number to metrics with different natural variance.
+
 ## [0.2.0] - 2026-12-13
 
 Correctness release. Four numbers that were previously wrong are now right, and

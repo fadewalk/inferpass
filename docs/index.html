@@ -233,7 +233,7 @@
 
     <section id="how">
       <div class="section-head">
-        <h2 data-i18n="s1_title">Two questions, one exit code</h2>
+        <h2 data-i18n="s1_title">Three questions, one exit code</h2>
         <p data-i18n="s1_sub">Reads the benchmarks you already run</p>
       </div>
       <div class="terminal">
@@ -268,10 +268,10 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
              Exit <code>0</code> or <code>1</code>.</p>
         </div>
         <div class="card">
-          <div class="num" data-i18n="c3_k">03 / baseline</div>
-          <h3 data-i18n="c3_t">History that means something</h3>
-          <p data-i18n="c3_d">Every accepted release becomes the reference for the next one. SQLite, no server,
-             works on an air-gapped runner. The history is the moat, not the tool.</p>
+          <div class="num" data-i18n="c3_k">03 / trend</div>
+          <h3 data-i18n="c3_t">The drift the gate misses</h3>
+          <p data-i18n="c3_d">Three steps in the same direction, more than the budget, and it fails the run —
+             even when every single release passed. The only check that needs stored history.</p>
         </div>
       </div>
     </section>
@@ -350,6 +350,26 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
       </div>
     </section>
 
+    <section id="drift">
+      <div class="section-head">
+        <h2 data-i18n="s4b_title">The failure the gate cannot see</h2>
+        <p data-i18n-html="s4b_sub">Six releases at +3% each: every one passes the gate, and the service ends up <strong>16% slower</strong>. <code>trend</code> reads the history in the baseline store instead of two files.</p>
+      </div>
+      <div class="terminal">
+        <div class="term-bar"><i></i><i></i><i></i><span>inferpass trend — six releases</span></div>
+<pre><span class="dim">$</span> inferpass trend --name qwen3-h100
+
+<span class="fail"># inferpass trend — CREEP</span>
+
+<span class="dim">metric             first   latest  cumulative  steps  run total  verdict</span>
+TTFT p95 (ms)      <span class="val">402.00</span>  <span class="val">466.00</span>  <span class="fail">+15.9%</span>      5      <span class="fail">+15.9%</span>     <span class="fail">CREEP</span>
+TPOT p95 (ms)      <span class="val">31.80</span>   <span class="val">33.80</span>   <span class="dim">+6.3%</span>       5      <span class="dim">+6.3%</span>      <span class="dim">STABLE</span>
+$/1M output tokens <span class="val">0.12</span>    <span class="val">0.14</span>    <span class="fail">+15.9%</span>      5      <span class="fail">+15.9%</span>     <span class="fail">CREEP</span>
+
+<span class="dim">every step was +3%, under every threshold — five in a row is not noise</span></pre>
+      </div>
+    </section>
+
     <section id="start">
       <div class="section-head">
         <h2 data-i18n="s5_title">Quick start</h2>
@@ -412,7 +432,7 @@ const I18N = {
     copied: "copied",
     cta_github: "View on GitHub",
     cta_config: "Configuration reference",
-    s1_title: "Two questions, one exit code",
+    s1_title: "Three questions, one exit code",
     s1_sub: "Reads the benchmarks you already run",
     c1_k: "01 / plan",
     c1_t: "Capacity before you buy",
@@ -420,9 +440,9 @@ const I18N = {
     c2_k: "02 / gate",
     c2_t: "Go / No-Go in CI",
     c2_d: "Direction-aware thresholds and bootstrap confidence intervals. A 34% regression with a positive interval blocks; a 12% wobble on noisy samples only warns. Exit <code>0</code> or <code>1</code>.",
-    c3_k: "03 / baseline",
-    c3_t: "History that means something",
-    c3_d: "Every accepted release becomes the reference for the next one. SQLite, no server, works on an air-gapped runner. The history is the moat, not the tool.",
+    c3_k: "03 / trend",
+    c3_t: "The drift the gate misses",
+    c3_d: "Three steps in the same direction, more than the budget, and it fails the run — even when every single release passed. The only check that needs stored history.",
     s3_title: "Why not another dashboard",
     s3_sub: "The decision layer is the empty one",
     th_layer: "Layer",
@@ -442,7 +462,7 @@ const I18N = {
     r3_c3: "<strong>Unit economics at an SLO</strong>: $/M output tokens for one configuration.",
     r4_c1: "Decision",
     r4_c2: "—",
-    r4_c3: "<strong>Go / No-Go with a baseline, a confidence interval and an exit code.</strong>",
+    r4_c3: "<strong>Go / No-Go with a baseline, a confidence interval and an exit code</strong> — and drift across releases.",
     s4_title: "One loop, three commands",
     s4_sub: "No agent, no sidecar, no cluster required for the first step",
     f1_k: "Input",
@@ -452,6 +472,8 @@ const I18N = {
     f3_d: "direction-aware + bootstrap CI",
     f4_k: "Act",
     f4_d: "block, or accept and re-baseline",
+    s4b_title: "The failure the gate cannot see",
+    s4b_sub: "Six releases at +3% each: every one passes the gate, and the service ends up <strong>16% slower</strong>. <code>trend</code> reads the history in the baseline store instead of two files.",
     s5_title: "Quick start",
     s5_sub: "From zero to a decision in about five minutes",
     footer_left: "inferpass · MIT · built for people who get paged when inference regresses",
@@ -470,7 +492,7 @@ const I18N = {
     copied: "已复制",
     cta_github: "在 GitHub 上查看",
     cta_config: "配置参考",
-    s1_title: "两个问题，一个退出码",
+    s1_title: "三个问题，一个退出码",
     s1_sub: "读的是你已经在跑的压测结果",
     c1_k: "01 / 规划",
     c1_t: "买卡之前，先把容量算清",
@@ -478,9 +500,9 @@ const I18N = {
     c2_k: "02 / 门禁",
     c2_t: "CI 里的放行判定",
     c2_d: "方向感知的阈值，加 bootstrap 置信区间。退化 34% 且区间为正，直接拦；噪声样本上抖 12%，只警告。退出码 <code>0</code> 或 <code>1</code>。",
-    c3_k: "03 / 基线",
-    c3_t: "一份真正有意义的历史",
-    c3_d: "每次被接受的发布，都是下一次的参照。SQLite 存储，不要服务端，离线 runner 上也能跑。护城河是这份历史，不是工具本身。",
+    c3_k: "03 / 趋势",
+    c3_t: "抓住门禁漏掉的漂移",
+    c3_d: "连续三步同向恶化、合计超过预算就判定 CREEP——哪怕每一次发布单独看都过闸。这是唯一依赖历史的那项检查。",
     s3_title: "为什么不是又一个看板",
     s3_sub: "空着的恰恰是决策层",
     th_layer: "层",
@@ -500,7 +522,7 @@ const I18N = {
     r3_c3: "<strong>SLO 之下的单位经济性</strong>：一套配置的每百万输出 token 成本。",
     r4_c1: "决策",
     r4_c2: "—",
-    r4_c3: "<strong>带基线、置信区间和退出码的放行判定。</strong>",
+    r4_c3: "<strong>带基线、置信区间和退出码的放行判定</strong>——以及跨发布的漂移检测。",
     s4_title: "一个循环，三条命令",
     s4_sub: "第一步不需要 agent、sidecar，也不需要集群",
     f1_k: "输入",
@@ -510,6 +532,8 @@ const I18N = {
     f3_d: "方向感知 + bootstrap 置信区间",
     f4_k: "行动",
     f4_d: "拦住，或者接受并重建基线",
+    s4b_title: "门禁看不见的那种失败",
+    s4b_sub: "六次发布，每次慢 3%：每一次都过闸，半年后服务慢了 <strong>16%</strong>。<code>trend</code> 读的是基线库里的历史，而不是两个文件。",
     s5_title: "快速开始",
     s5_sub: "从零到一次判定，大约五分钟",
     footer_left: "inferpass · MIT · 写给那些因为推理退化被叫醒的人",

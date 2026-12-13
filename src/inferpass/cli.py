@@ -5,6 +5,7 @@
     inferpass gate   --baseline cand.json --candidate next.json
     inferpass baseline save --name qwen3-h100 --file cand.json
     inferpass baseline list
+    inferpass trend  --name qwen3-h100  # slow drift across stored runs
     inferpass catalog gpus
 """
 
@@ -25,8 +26,9 @@ from .bench import parse as parse_bench
 from .catalog import MODELS, list_gpus, list_models
 from .estimator import estimate, sweep
 from .gate import compare
-from .report import render_gate, render_plan, render_sweep
+from .report import render_gate, render_plan, render_sweep, render_trend
 from .schema import ConfigError, plan_from_dict, validate_plan
+from .trend import analyze, summarize
 
 
 def _die(message: str) -> "None":
@@ -152,6 +154,30 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_trend(args: argparse.Namespace) -> int:
+    records = baseline_store.history(args.name, db_path=args.db)
+    if not records:
+        _die(f"no baselines named {args.name!r} in {args.db}")
+    records.reverse()  # oldest first
+    if args.window and len(records) > args.window:
+        records = records[-args.window:]
+    trends = analyze(
+        [r.result for r in records], threshold=args.threshold, min_run=args.min_run
+    )
+    payload = summarize(trends)
+    payload["baseline"] = args.name
+    payload["runs"] = len(records)
+    _emit(
+        render_trend(trends, args.name, records, args.threshold, args.min_run),
+        args.output,
+        payload,
+        args.json,
+    )
+    if args.fail_on_creep and payload["verdict"] == "CREEP":
+        return 1
+    return 0
+
+
 def cmd_catalog(args: argparse.Namespace) -> int:
     if args.what == "gpus":
         for name in list_gpus():
@@ -234,6 +260,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--db", default=baseline_store.DEFAULT_DB)
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=cmd_baseline)
+
+    p_trend = sub.add_parser(
+        "trend", help="detect slow drift across stored baselines of the same name"
+    )
+    p_trend.add_argument("--name", required=True, help="baseline name")
+    p_trend.add_argument("--db", default=baseline_store.DEFAULT_DB)
+    p_trend.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="override every metric's drift budget (default: 10%% latency/cost, 5%% throughput)",
+    )
+    p_trend.add_argument(
+        "--min-run",
+        type=int,
+        default=3,
+        help="consecutive worsening steps required before calling it drift",
+    )
+    p_trend.add_argument(
+        "--window", type=int, default=0, help="only consider the last N runs"
+    )
+    p_trend.add_argument(
+        "--fail-on-creep",
+        action="store_true",
+        help="exit 1 when drift is detected, for use in a scheduled job",
+    )
+    p_trend.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_trend.add_argument("--json", action="store_true", help="emit JSON")
+    p_trend.set_defaults(func=cmd_trend)
 
     p_cat = sub.add_parser("catalog", help="show built-in GPUs or models")
     p_cat.add_argument("what", choices=["gpus", "models"])

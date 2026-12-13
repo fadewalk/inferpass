@@ -101,6 +101,37 @@ Exit code is `0` for PASS/WARN and `1` for FAIL, so it drops straight into a pip
 
 When the benchmark JSON contains raw per-request samples, the p95 delta gets a bootstrap 95% confidence interval, recomputed at the same percentile the row reports. A regression whose interval crosses zero is downgraded to WARN instead of blocking on noise — in `examples/bench-candidate-warn.json` a 13.2% TTFT increase lands on a CI of [-0.1, +30.7], which is not enough evidence to block.
 
+## 3. Catch the drift the gate misses
+
+A gate compares two runs. The failure mode that hurts more is five releases,
+each 3% slower: every step passes, and the latency budget is gone by the sixth.
+
+```bash
+inferpass baseline save --name qwen3-h100 --file release-1.json
+# ... after every accepted release
+inferpass trend --name qwen3-h100 --fail-on-creep
+```
+
+```text
+# inferpass trend — CREEP
+
+| metric                  | first  | latest | cumulative | steps | run total | verdict |
+| TTFT p95 (ms)           | 402.00 | 466.00 | +15.9%     | 5     | +15.9%    | CREEP   |
+| TPOT p95 (ms)           | 31.80  | 33.80  | +6.3%      | 5     | +6.3%     | STABLE  |
+| $/1M output tokens      | 0.12   | 0.14   | +15.9%     | 5     | +15.9%    | CREEP   |
+```
+
+The rule: three or more consecutive steps in the same direction, totalling more
+than the metric's budget (10% for latency and cost, 5% for throughput). A
+recovery breaks the run, so one bad release does not poison the history.
+
+This is the only feature that needs the store to have a *history* — which is why
+the store exists at all, and the one thing none of the tools in
+[docs/LANDSCAPE.md](docs/LANDSCAPE.md) do, because they only ever look at two runs.
+
+A reproducible example is in [examples/reports/trend.md](examples/reports/trend.md);
+regenerate it with `./examples/trend-demo.sh` (no GPU, no network).
+
 ## What it is not
 
 - **Not a benchmark runner.** Use [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/), [GuideLLM](https://github.com/vllm-project/guidellm) or [AIPerf](https://github.com/ai-dynamo/aiperf). They generate load better than this tool ever will.

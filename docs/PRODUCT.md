@@ -31,23 +31,30 @@ research topic (DistServe and successors), but not as a release decision in a
 pipeline. Cost exists as allocation (OpenCost) but not as unit economics at a
 given SLO.
 
+The gate compares two runs; `trend` compares a sequence. Neither is a dashboard:
+the first answers "is this change acceptable", the second "is this service
+quietly getting worse". Both are absent from the tools above, which only ever
+look at one run at a time.
+
 That is the wedge: **the decision layer between measurement and action.**
 
 ## Three-step product ladder
 
 ```
-  1. plan/sweep            2. gate                  3. headroom
-  ─────────────            ───────                  ─────────
-  no cluster needed   →    one GPU job in CI   →    continuous exporter
-  pip install              exit code                Prometheus metric
-  free, PLG entry          the habit, stickiness     the platform, revenue
+  1. plan/sweep            2. gate + trend           3. headroom
+  ─────────────            ───────────────           ─────────
+  no cluster needed   →    one GPU job in CI    →    continuous exporter
+  pip install              exit code                 Prometheus metric
+  free, PLG entry          the habit, stickiness      the platform, revenue
 ```
 
 1. **Free entry.** A YAML in, a capacity and cost report out. Zero infrastructure.
    This is the only way to acquire strangers: no cluster, no agent, no signup.
-2. **The habit.** Same engine wired into CI. Once the baseline history lives
-   here and the pipeline blocks on it, replacing the tool means losing history
-   and rewriting the process.
+2. **The habit.** Same engine wired into CI. `trend` then reads that history and
+   fails a release that is only 3% worse than the last one — the one check that
+   requires the store, and the reason history compounds instead of piling up.
+   Once the baseline lives here and the pipeline blocks on it, replacing the tool
+   means losing history and rewriting the process.
 3. **The platform.** Continuous headroom, per-tenant quota, multi-cluster views.
    This is where a team edition can be sold.
 

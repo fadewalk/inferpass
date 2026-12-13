@@ -37,10 +37,13 @@ inside a locked-down CI container, offline, with no daemon.
                         ┌──────────────────────────┐      ┌──────────────┐
                         │  gate.py                 │◀─────│ baseline.py  │
                         │  direction + bootstrap   │      │ SQLite store │
-                        └────────────┬─────────────┘      └──────────────┘
-                                     │ GateResult
-                                     ▼
-                              report.py → exit 0/1
+                        └────────────┬─────────────┘      └──────┬───────┘
+                                     │ GateResult                │ history
+                                     ▼                           ▼
+                              report.py → exit 0/1        trend.py (sequence)
+                                                                 │ MetricTrend ×4
+                                                                 ▼
+                                                          report.py → exit 0/1
 ```
 
 Everything above `report.py` is pure: no clock, no network, no filesystem. All
@@ -54,13 +57,15 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `catalog.py` | Reference data for GPUs and models; default filling | Validate user input (that is schema's job) |
 | `estimator.py` | The model: memory, latency, constraints, goodput, cost, bottleneck | Read files, print, exit |
 | `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
-| `baseline.py` | Persisting `BenchResult` rows and reading the latest by name | Interpret metrics |
-| `gate.py` | The verdict: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files or argparse |
+| `baseline.py` | Persisting `BenchResult` rows, reading the latest by name, reading a name's history | Interpret metrics |
+| `gate.py` | The verdict for two runs: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files, argparse or history |
+| `trend.py` | The verdict for a sequence: consecutive-step counting, per-metric budgets, `creep`/`stable`/`improving`/`insufficient` | Read files, know about plans or SLOs, decide severity for a single step |
 | `report.py` | Rendering `Estimate` / `GateResult` to Markdown | Compute numbers |
 | `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
 
 Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
-bench, gate, baseline, report}`. `estimator` imports `schema` and `catalog`.
+bench, gate, baseline, trend, report}`. `trend` imports `bench` only, so it can
+be tested with plain objects. `estimator` imports `schema` and `catalog`.
 Nothing imports `cli`.
 
 ## 3. Flows
@@ -121,6 +126,28 @@ latest: SELECT ... WHERE name = ? ORDER BY id DESC LIMIT 1 → BenchResult
 The fingerprint is the plan hash, stored but not enforced. It answers "was this
 baseline measured under the same config?" without blocking a legitimate re-baseline.
 
+### 3.4 `trend`
+
+```
+history(name) → rows in id DESC → reverse() → chronological BenchResult list
+             → analyze(records, threshold=None, min_run=3)
+                 for each of ttft_p95_ms / tpot_p95_ms / output_throughput /
+                 cost_per_million_output_tokens:
+                   walk backwards from the latest run; a step is "worse" if it
+                   moves against `direction` at all (no minimum size: sizing a
+                   single step is the gate's job, and a flat step breaks the run)
+                   run_length = the run ending at the latest measurement
+                   run_pct    = change across that run
+             → MetricTrend ×4 → render_trend → exit 0/1 (--fail-on-creep)
+```
+
+Three decisions worth stating: only the run ending at the latest measurement
+counts, so a service that recovered is not drifting; a flat step ends the run,
+because "no change" is not evidence of direction; and the run total must exceed
+the budget as well as the step count (`min_run`), so a 3-step run that nets 2% is
+noise. `improving` is reported, never failed — the gate is where a change gets
+rejected, and a trend can only refuse to bless a sequence.
+
 ## 4. Invariants
 
 These hold everywhere and are the things to check when changing code:
@@ -136,7 +163,12 @@ These hold everywhere and are the things to check when changing code:
 5. **A metric absent from both sides is omitted, not zero-filled.** A missing
    row must never look like a pass.
 6. **Goodput counts only SLO-compliant work.** If the SLO is infeasible, it is 0.
-7. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
+7. **`trend` never mutates or re-baselines.** It reads the same rows `gate`
+   already trusts; accepting a new normal is a separate `baseline save`.
+8. **`gate` never looks at history and `trend` never looks at plans.** Two
+   verdicts, two inputs, no cross-talk: a single step cannot be excused by a
+   long trend, and a long trend cannot be dismissed by a single pass.
+9. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
    Mixing them is the most common review comment.
 
 ## 5. Extension points

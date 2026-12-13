@@ -91,6 +91,31 @@ PASS/WARN 退出 `0`，FAIL 退出 `1`，可以直接接流水线：
 
 压测结果里带原始逐请求样本时，差值会附一个 bootstrap 95% 置信区间。区间跨零的“退化”降级为 WARN，不会因为噪声把发布拦下来。
 
+## 三、抓住门禁看不见的缓慢漂移
+
+门禁比的是两次运行。真正更难发现的失败是：连续五次发布，每次慢 3%。每一次都过闸，到第六次延迟预算已经少了 16%。
+
+```bash
+inferpass baseline save --name qwen3-h100 --file release-1.json
+# 每次发布被接受之后
+inferpass trend --name qwen3-h100 --fail-on-creep
+```
+
+```text
+# inferpass trend — CREEP
+
+| 指标              | 首次   | 最新   | 累计   | 连续步数 | 区间合计 | 判定   |
+| TTFT p95 (ms)     | 402.00 | 466.00 | +15.9% | 5        | +15.9%   | CREEP  |
+| TPOT p95 (ms)     | 31.80  | 33.80  | +6.3%  | 5        | +6.3%    | STABLE |
+| $/1M 输出 token   | 0.12   | 0.14   | +15.9% | 5        | +15.9%   | CREEP  |
+```
+
+判定规则：连续 3 步以上同向恶化，且合计超过该指标的预算（延迟和成本 10%，吞吐 5%）。中间出现一次回升就中断计数，一次坏发布不会污染整段历史。
+
+这是唯一一个依赖「历史」的功能——基线库存在的理由就在这。也是 [docs/LANDSCAPE.md](docs/LANDSCAPE.md) 里那些工具都不做的事：它们只看两次运行。
+
+可直接查看生成好的示例：[examples/reports/trend.md](examples/reports/trend.md)；用 `./examples/trend-demo.sh` 可复现，不需要 GPU，也不需要网络。
+
 ## 它不是什么
 
 - **不是压测工具。** 压测请用 [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/)、[GuideLLM](https://github.com/vllm-project/guidellm)、[AIPerf](https://github.com/ai-dynamo/aiperf)，它们造负载比这个工具强得多。
