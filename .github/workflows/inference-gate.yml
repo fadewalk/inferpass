@@ -38,7 +38,7 @@ jobs:
           python-version: "3.12"
 
       - name: install goodgate
-        run: pip install goodgate
+        run: pip install .
 
       - name: capacity sanity check
         run: goodgate plan -f "${{ inputs.plan_file }}" -o plan.md
