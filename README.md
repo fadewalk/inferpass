@@ -37,7 +37,7 @@ It is a gate, not another dashboard, and not another load generator. It reads th
 pip install -e ".[dev]"
 ```
 
-Python 3.9+. One runtime dependency: PyYAML.
+Python 3.10+. One runtime dependency: PyYAML.
 
 ## 1. Plan before you buy
 
