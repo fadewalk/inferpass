@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a capability, or argue that a non-goal should change
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, check the non-goals in
+        [docs/PRODUCT.md](https://github.com/fadewalk/inferpass/blob/main/docs/PRODUCT.md).
+        Dashboards, gateways, tracing backends and load generators are deliberately
+        out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Describe the decision you cannot make today. Not the feature you want.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What would the command input and output look like?
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Which layer
+      options:
+        - plan / estimator
+        - sweep
+        - gate / judgment
+        - baseline store
+        - parsers
+        - catalog
+        - docs / site
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing tools that solve part of this, and why they are not enough.

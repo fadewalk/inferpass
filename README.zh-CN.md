@@ -1,0 +1,137 @@
+# inferpass
+
+[English](README.md) | **简体中文** · [项目主页](https://fadewalk.github.io/inferpass/)
+
+**LLM 推理的发布门禁。** 上线前就算出 goodput、容量余量和每百万 token 成本；变更之后，如果性能或成本退化，直接卡住发布。
+
+名字来自 *inference + pass*：推理能不能放行，用数字说话。
+
+大多数 LLM 基础设施工具只告诉你集群有多忙。inferpass 回答的是决定一次发布的那三个问题：
+
+- **这套配置在我们的流量下能满足 SLO 吗？**（看 goodput，不看吞吐）
+- **在这套硬件上，一百万输出 token 要多少钱？**
+- **刚才这次变更，是不是把上面两件事弄差了？**
+
+它是一个门禁，不是又一块大盘，也不是又一个压测工具。它读取 `vllm bench serve`、GuideLLM、AIPerf 已经产出的压测结果，转成带退出码的 Go / No-Go 判定，直接进 CI。
+
+```
+                    ┌──────────────┐
+  plan.yaml  ──────▶│  inferpass   │──────▶ 容量 + 成本报告
+                    │     plan     │
+                    └──────────────┘
+                    ┌──────────────┐
+  baseline.json ───▶│  inferpass   │──────▶ PASS / WARN / FAIL（退出码 0/0/1）
+  candidate.json ──▶│     gate     │
+                    └──────────────┘
+```
+
+## 安装
+
+```bash
+# 从源码安装（尚未发布到 PyPI）
+pip install -e ".[dev]"
+```
+
+需要 Python 3.10+。运行时只依赖 PyYAML。
+
+## 一、买卡之前先算
+
+```bash
+inferpass plan -f examples/qwen3-32b-h100.yaml
+```
+
+```text
+| 项目                        | 数值                                                |
+| SLO 内最大并发              | 199（SLO：TTFT ≤ 800 ms，TPOT ≤ 50 ms）             |
+| goodput                     | 13.48 req/s · 6,903 output tok/s                    |
+| 成本                        | $0.12 / 1M 输出 token · $0.04 / 1M 总 token          |
+| 瓶颈                        | kv_memory                                           |
+```
+
+只要名字在内置目录里，最少两个字段就够：
+
+```yaml
+model:    { name: Qwen3-32B, dtype: fp8 }
+hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
+```
+
+SLO、输入输出长度、效率因子、单价都有显式默认值，可以逐项覆盖。`inferpass sweep -f plan.yaml` 会扫 bf16/fp8 × TP 1/2/4/8，按每百万 token 成本排序。
+
+估算器是 roofline 模型：prefill 受算力约束，decode 受带宽约束，KV cache 决定能装多少并发。它刻意偏保守，**采购前必须用实测校准**。公式和误差范围见 [docs/DESIGN.md](docs/DESIGN.md)，字段说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+## 二、给发布装一道门
+
+```bash
+vllm bench serve --model Qwen/Qwen3-32B --save-result --result-filename cand.json
+
+inferpass baseline save --name qwen3-32b-h100 --file cand.json
+inferpass gate --baseline-name qwen3-32b-h100 --candidate next.json
+```
+
+```text
+# inferpass gate — FAIL
+
+| 指标                     | 基线     | 候选     | 变化    | 阈值 | 95% 置信区间   | 判定 |
+| TTFT p95 (ms)            | 402.00   | 540.00   | +34.3%  | 10%  | [+10.8, +88.8] | FAIL |
+| TPOT p95 (ms)            | 31.80    | 36.50    | +14.8%  | 10%  | [-15.6, +29.3] | WARN |
+| 输出吞吐 (tok/s)         | 8,207.00 | 7,180.00 | -12.5%  | 5%   | -              | FAIL |
+```
+
+PASS/WARN 退出 `0`，FAIL 退出 `1`，可以直接接流水线：
+
+```yaml
+- name: inference release gate
+  run: |
+    inferpass gate \
+      --baseline-name qwen3-32b-h100 \
+      --candidate artifacts/candidate.json \
+      --latency-threshold 10 \
+      --throughput-threshold 5
+```
+
+压测结果里带原始逐请求样本时，差值会附一个 bootstrap 95% 置信区间。区间跨零的“退化”降级为 WARN，不会因为噪声把发布拦下来。
+
+## 它不是什么
+
+- **不是压测工具。** 压测请用 [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/)、[GuideLLM](https://github.com/vllm-project/guidellm)、[AIPerf](https://github.com/ai-dynamo/aiperf)，它们造负载比这个工具强得多。
+- **不是监控系统。** Prometheus、DCGM、Grafana 继续用。inferpass 消费它们的结论，不替代它们。
+- **不是成本分摊。** [OpenCost](https://opencost.io/) 已经在按 namespace 拆 GPU 账单。inferpass 算的是**某套配置的单元经济性**——给定 SLO 下的 $/M token，这是另一个问题。
+- **不是模拟器。** 估算值误差很大。真正可信的是 `gate`，因为它比的是两次实测。
+
+## 在技术栈里的位置
+
+| 层 | 工具 | 与 inferpass 的关系 |
+|---|---|---|
+| GPU 遥测 | DCGM Exporter | 不消费；容量假设硬件健康 |
+| 引擎指标 | vLLM / SGLang `/metrics` | 同一套信号定义，用于校准模型 |
+| 负载生成 | vLLM bench、GuideLLM、AIPerf | 读取它们的 JSON 输出 |
+| 成本分摊 | OpenCost + llm-d | 互补：分摊 vs 单元成本 |
+| 发布决策 | **inferpass** | 缺失的 Go / No-Go 层 |
+
+## 路线图
+
+- [x] `plan` — 从 YAML 算出容量、goodput、$/M token
+- [x] `sweep` — 精度 × TP 对比
+- [x] `gate` — 基线 vs 候选，带 bootstrap 置信区间
+- [x] `baseline` — 本地 SQLite 基线库
+- [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
+- [ ] GuideLLM / AIPerf 原生解析器（当前是启发式）
+- [ ] `headroom` — 持续回答“还能接多少流量”的 exporter
+- [ ] GitHub Action + PR 评论
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | 每个配置字段、默认值、校准步骤、退出码 |
+| [docs/DESIGN.md](docs/DESIGN.md) | 公式、判定逻辑、已知误差源 |
+| [docs/PRODUCT.md](docs/PRODUCT.md) | 用户、产品阶梯、竞争位、护城河 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
+
+## 参与贡献
+
+项目刻意做小。最有价值的贡献是**校准报告**：真实硬件上测到的 TTFT / TPOT / 吞吐，配上 `plan` 的预测值，这样估算器的默认效率系数才不再是猜的。流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题走 [SECURITY.md](SECURITY.md)。
+
+## 许可证
+
+MIT。

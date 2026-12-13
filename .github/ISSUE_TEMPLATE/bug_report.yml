@@ -1,0 +1,44 @@
+name: Bug report
+description: A crash, a parse failure, or a number that cannot be right
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The fastest path to a fix is a minimal reproduction:
+        the exact command plus the input file (redact anything private).
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and version
+      description: What you ran, and the output of `inferpass --version`.
+      placeholder: |
+        $ inferpass plan -f plan.yaml
+        inferpass 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Paste the traceback or the wrong output. Do not paste secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input file
+      description: The plan YAML or benchmark JSON, with sensitive values replaced.
+      render: yaml
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: macOS 15 / Python 3.14 / installed from a checkout

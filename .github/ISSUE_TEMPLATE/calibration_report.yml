@@ -1,0 +1,55 @@
+name: Calibration report
+description: Measured numbers on real hardware, to improve the estimator defaults
+title: "[calibration] "
+labels: ["calibration"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the most useful contribution to the project. The estimator's
+        efficiency factors are guesses until someone measures a real deployment.
+        One pair of predicted vs measured numbers is worth more than a feature.
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: GPU model, count, tensor parallel degree.
+      placeholder: H100-SXM-80GB x1, tp=1, single node
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and precision
+      placeholder: Qwen3-32B, fp8, vLLM 0.34.0
+    validations:
+      required: true
+  - type: input
+    id: workload
+    attributes:
+      label: Workload
+      placeholder: prompt=1024, output=512, concurrency=128
+    validations:
+      required: true
+  - type: textarea
+    id: measured
+    attributes:
+      label: Measured
+      description: TTFT, TPOT, throughput, concurrency, and the SLO you were targeting.
+      placeholder: |
+        ttft_p95=402 ms, tpot_p95=31.8 ms
+        output=8207 tok/s at concurrency 128
+        slo: ttft<=800 ms, tpot<=50 ms
+    validations:
+      required: true
+  - type: textarea
+    id: predicted
+    attributes:
+      label: Predicted
+      description: Paste `inferpass plan -f your-plan.yaml --json`.
+      render: json
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Prefix caching, chunked prefill, speculative decoding, MIG, anything unusual.

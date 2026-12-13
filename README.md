@@ -1,5 +1,7 @@
 # inferpass
 
+**English** | [简体中文](README.zh-CN.md) · [Website](https://fadewalk.github.io/inferpass/)
+
 **The release gate for LLM inference.** The name is *inference + pass*: estimate goodput, headroom and $/M tokens before you deploy, then block the rollout when a change makes things worse.
 
 Most LLM infrastructure tooling tells you how busy your cluster is. `inferpass` answers the two questions that actually decide a release:
@@ -123,6 +125,13 @@ When the benchmark JSON contains raw per-request samples, the delta gets a boots
 - [ ] GuideLLM and AIPerf native parsers (current parser is heuristic)
 - [ ] `headroom` — continuous "how much more traffic fits" exporter
 - [ ] GitHub Action with PR comment
+
+## Contributing
+
+Small on purpose. The most useful contribution is a **calibration report**: measured
+TTFT/TPOT/throughput on real hardware next to what `plan` predicted, so the default
+efficiency factors stop being guesses. See [CONTRIBUTING.md](CONTRIBUTING.md);
+security reports go through [SECURITY.md](SECURITY.md).
 
 ## License
 
