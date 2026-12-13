@@ -21,6 +21,15 @@ It is a gate, not another dashboard, and not another load generator. It reads th
                     └──────────────┘
 ```
 
+## Documentation
+
+| doc | what it covers |
+|---|---|
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | every plan field, defaults, calibration procedure, exit codes |
+| [docs/DESIGN.md](docs/DESIGN.md) | the formulas, judgment logic and error sources |
+| [docs/PRODUCT.md](docs/PRODUCT.md) | users, product ladder, competitive position |
+| [CHANGELOG.md](CHANGELOG.md) | version history |
+
 ## Install
 
 ```bash

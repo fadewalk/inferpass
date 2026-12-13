@@ -1,0 +1,141 @@
+# Configuration reference
+
+Every field in a `goodgate` plan file, with type, default, unit and what to do
+when the default is wrong. Only `model.name` and `hardware.name` are strictly
+required when the names exist in the built-in catalog.
+
+```yaml
+model:
+  name: Qwen3-32B
+  dtype: fp8
+hardware:
+  name: H100-SXM-80GB
+  count: 1
+  tp: 1
+  hourly_usd: 3.00
+slo:
+  ttft_ms: 800
+  tpot_ms: 50
+workload:
+  prompt_tokens: 1024
+  output_tokens: 512
+  target_qps: 2
+options:
+  gpu_mem_util: 0.90
+  decode_efficiency: 0.72
+```
+
+## `model`
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `name` | string | required | - | Catalog name, case-insensitive. Unknown names require the structural fields below. |
+| `params_b` | float | from catalog | billions | Total parameters. For MoE this is the full count, including inactive experts. |
+| `active_params_b` | float | from catalog | billions | Active parameters per token. Only affects compute (TTFT), not weight bytes. Set it for MoE or the prefill estimate will be far too pessimistic. |
+| `layers` | int | from catalog | count | Transformer layers. |
+| `hidden` | int | 4096 | count | Hidden size. Currently informational only. |
+| `kv_heads` | int | from catalog | count | KV attention heads. With GQA this is much smaller than the query head count; using the wrong value is the most common source of a bad KV estimate. |
+| `head_dim` | int | 128 | count | Per-head dimension (usually 64, 128 or 256). |
+| `dtype` | string | `bf16` | - | `bf16`, `fp16`, `fp8`, `int8`, `int4`, `awq`, `gptq`, `nvfp4`. Determines both weight bytes and KV bytes. |
+| `experts` | int | none | count | MoE expert count. Reporting only. |
+
+KV bytes per token is `2 × layers × kv_heads × head_dim × dtype_bytes`. This is
+the number that decides how many sequences fit, so verify it against the real
+model config before trusting a capacity plan.
+
+## `hardware`
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `name` | string | required | - | Catalog name or alias (`H100`, `a100-80g`, ...). |
+| `count` | int | 1 | GPUs | Total GPUs in the deployment. Used for hourly cost. |
+| `tp` | int | 1 | GPUs | Tensor parallel degree, must be ≤ `count`. Weights and KV are divided by `tp`; bandwidth is not, which is why TP improves TPOT. |
+| `vram_gb` | float | from catalog | GiB | Override for non-catalog cards. |
+| `bw_gbps` | float | from catalog | GB/s | HBM bandwidth. Override for MIG slices or unusual SKUs. |
+| `tflops_bf16` | float | from catalog | TFLOP/s | Dense BF16. Used only for TTFT. |
+| `hourly_usd` | float | from catalog | USD/hour | **Override this.** Catalog prices are public on-demand references, not your contract. |
+
+Built-in GPUs: `H100-SXM-80GB`, `H100-PCIe-80GB`, `H200-SXM-141GB`,
+`B200-SXM-192GB`, `A100-SXM-80GB`, `A100-PCIe-80GB`, `L40S-48GB`, `L4-24GB`,
+`RTX4090-24GB`, `MI300X-192GB`. Run `goodgate catalog gpus` for the current list.
+
+Built-in models: `Qwen3-32B/14B/8B/4B`, `Qwen3-235B-A22B`, `Llama-3.1-8B/70B`,
+`Llama-3.3-70B`, `Mistral-7B`, `GPT-OSS-20B/120B`. Run
+`goodgate catalog models`.
+
+If `hourly_usd` is omitted and the GPU is not in the catalog, the command fails:
+a cost number with an assumed price is worse than no cost number.
+
+## `slo`
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `ttft_ms` | float | 1000 | ms | Time to first token objective, measured at the client. |
+| `tpot_ms` | float | 50 | ms | Time per output token. For streaming chat, 40–60 ms feels conversational; batch and agent workloads can tolerate far more. |
+| `attainment` | float | 0.99 | ratio | Documented intent only. The estimator uses the point objective; the gate applies it per request. |
+
+The binding constraint is whichever of `ttft_ms` / `tpot_ms` runs out first as
+concurrency grows. The report names it explicitly.
+
+## `workload`
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `prompt_tokens` | int | 1024 | tokens | Input length. Drives TTFT and the KV footprint. |
+| `output_tokens` | int | 512 | tokens | Output length. Together with TPOT it dominates end-to-end latency. |
+| `target_qps` | float | none | req/s | If set, the report adds `headroom_vs_target`. Omit it when you only want a ceiling. |
+
+Use the p50 of your real traffic, not the maximum. A capacity plan built on the
+longest prompt you have ever seen will recommend hardware you do not need.
+
+## `options`
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `gpu_mem_util` | float | 0.90 | ratio | Mirrors vLLM's `--gpu-memory-utilization`. Available memory is `VRAM × util − weights − overhead`. |
+| `overhead_gb` | float | 2.0 | GiB | Activations, CUDA context, allocator slack per GPU. |
+| `kv_watermark` | float | 0.95 | ratio | Fraction of the KV pool you are willing to fill. Running to 100% causes preemption instead of throughput. |
+| `max_num_seqs` | int | 256 | count | Mirrors vLLM's `--max-num-seqs`. If it becomes the binding constraint, the report says so; raise it and re-check TPOT. |
+| `decode_efficiency` | float | 0.72 | ratio | Share of HBM bandwidth actually achieved during decode. **Calibrate this first.** |
+| `prefill_efficiency` | float | 0.45 | ratio | Share of dense FLOPS achieved during prefill. **Calibrate this second.** |
+| `queue_factor` | float | 0.15 | ratio | Empirical TTFT growth per 8 in-flight requests. **Calibrate this third**, from TTFT at concurrency 1, 8 and 32. |
+
+The three efficiency factors are the only knobs that turn an estimate into
+something you can defend. Everything else is arithmetic.
+
+## Calibration procedure
+
+1. Deploy the exact configuration you intend to ship.
+2. Run the same workload at concurrency 1, 8 and 32 with `vllm bench serve`.
+3. Set `prefill_efficiency` so predicted TTFT at c=1 matches measured.
+4. Set `decode_efficiency` so predicted TPOT at c=8 matches measured.
+5. Set `queue_factor` so predicted TTFT growth from c=8 to c=32 matches.
+6. Re-run `goodgate plan` and compare against the measured rows.
+
+If the fit is bad after this, the model is missing an effect (see
+[DESIGN.md](DESIGN.md#10-known-error-sources)) rather than mis-tuned.
+
+## Environment
+
+| variable | default | notes |
+|---|---|---|
+| `GOODGATE_DB` | `.goodgate/baselines.db` | Baseline store location. Set it to a mounted volume in CI if you want history to survive between runs. |
+
+## Exit codes
+
+| code | meaning |
+|---|---|
+| `0` | command succeeded; for `gate`, PASS or WARN |
+| `1` | `gate` verdict is FAIL |
+| `2` | configuration or input error (bad YAML, missing field, file not found) |
+
+## Common errors
+
+| message | cause |
+|---|---|
+| `missing required field model.params_b` | unknown model name and no structural fields supplied |
+| `does not fit on <gpu> with tp=N` | weights plus overhead exceed available VRAM; raise `tp` or use fewer bits |
+| `hardware.hourly_usd is required` | non-catalog GPU without a price |
+| `unknown dtype` | typo in `model.dtype` |
+| `hardware.tp=8 exceeds hardware.count=1` | TP shards need distinct GPUs |
+| `no comparable metrics found` | the benchmark JSON does not contain TTFT/TPOT/throughput keys |
