@@ -6,6 +6,7 @@
     inferpass baseline save --name qwen3-h100 --file cand.json
     inferpass baseline list
     inferpass trend  --name qwen3-h100  # slow drift across stored runs
+    inferpass observe --metrics snap.txt --expect plan.yaml
     inferpass catalog gpus
 """
 
@@ -22,11 +23,17 @@ import yaml
 
 from . import __version__
 from . import baseline as baseline_store
-from .bench import parse as parse_bench
+from .bench import BenchResult, parse as parse_bench
 from .catalog import MODELS, list_gpus, list_models
 from .estimator import estimate, sweep
 from .gate import compare
-from .report import render_gate, render_plan, render_sweep, render_trend
+from .observe import (
+    compare as compare_observation,
+    load_expectation,
+    observe as measure,
+    read as read_metrics,
+)
+from .report import render_gate, render_observe, render_plan, render_sweep, render_trend
 from .schema import ConfigError, plan_from_dict, validate_plan
 from .trend import analyze, summarize
 
@@ -141,17 +148,65 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         if not records:
             print("no baselines")
             return 0
+        def show(value, digits=1):
+            return "-" if value is None else f"{value:,.{digits}f}"
+
         for record in records:
-            metrics = record.result.metrics()
+            values = record.result.metrics()
             print(
                 f"#{record.id:<4} {record.name:<28} {record.created_at}  "
-                f"ttft_p95={metrics.get('ttft_p95_ms')} "
-                f"tpot_p95={metrics.get('tpot_p95_ms')} "
-                f"tput={metrics.get('output_throughput')}"
+                f"ttft_p95={show(values.get('ttft_p95_ms'))} "
+                f"tpot_p95={show(values.get('tpot_p95_ms'))} "
+                f"tput={show(values.get('output_throughput'))}"
             )
         return 0
     _die(f"unknown baseline action: {args.action}")
     return 2
+
+
+def cmd_observe(args: argparse.Namespace) -> int:
+    try:
+        samples = read_metrics(args.metrics)
+        previous = read_metrics(args.previous) if args.previous else None
+        expectation = load_expectation(args.expect)
+    except FileNotFoundError as exc:
+        _die(f"file not found: {exc.filename or exc}")
+    except (ConfigError, ValueError, json.JSONDecodeError) as exc:
+        _die(str(exc))
+
+    if args.previous and args.window_seconds is None:
+        _die("--window-seconds is required with --previous")
+    window_s = args.window_seconds if args.previous else args.uptime_seconds
+
+    observation = measure(
+        samples,
+        args.metrics,
+        previous=previous,
+        window_s=window_s,
+        ttft_slo_ms=args.ttft_slo_ms if args.ttft_slo_ms is not None else expectation.ttft_slo_ms,
+        tpot_slo_ms=args.tpot_slo_ms if args.tpot_slo_ms is not None else expectation.tpot_slo_ms,
+        hourly_cost_usd=expectation.hourly_cost_usd,
+    )
+    result = compare_observation(observation, expectation, tolerance_pct=args.tolerance)
+    _emit(render_observe(result), args.output, result.to_dict(), args.json)
+
+    if args.save:
+        if not args.name:
+            _die("--save requires --name")
+        bench = BenchResult(
+            source_file=args.metrics,
+            ttft_p95_ms=observation.ttft_p95_ms,
+            tpot_p95_ms=observation.tpot_p95_ms,
+            output_throughput=observation.output_tokens_per_s,
+            request_throughput=observation.requests_per_s,
+        )
+        bench.extra["cost_per_million_output_tokens"] = (
+            observation.usd_per_million_output_tokens
+        )
+        bench.extra["observed_at"] = "live"
+        baseline_store.save(args.name, bench, db_path=args.db)
+        print(f"saved baseline {args.name!r} to {args.db}", file=sys.stderr)
+    return result.exit_code
 
 
 def cmd_trend(args: argparse.Namespace) -> int:
@@ -260,6 +315,42 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--db", default=baseline_store.DEFAULT_DB)
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=cmd_baseline)
+
+    p_obs = sub.add_parser(
+        "observe",
+        help="compare a live /metrics snapshot against what plan promised",
+    )
+    p_obs.add_argument("--metrics", required=True, help="Prometheus text snapshot")
+    p_obs.add_argument(
+        "--expect",
+        required=True,
+        help="plan YAML, `inferpass plan --json` output, or a bench JSON",
+    )
+    p_obs.add_argument("--previous", help="earlier snapshot, to measure an interval")
+    p_obs.add_argument(
+        "--window-seconds", type=float, help="seconds between --previous and --metrics"
+    )
+    p_obs.add_argument(
+        "--uptime-seconds",
+        type=float,
+        help="process uptime for a single snapshot (lifetime average)",
+    )
+    p_obs.add_argument("--ttft-slo-ms", type=float, help="override the plan's TTFT SLO")
+    p_obs.add_argument("--tpot-slo-ms", type=float, help="override the plan's TPOT SLO")
+    p_obs.add_argument(
+        "--tolerance",
+        type=float,
+        default=10.0,
+        help="deviation in percent treated as a match (default: 10)",
+    )
+    p_obs.add_argument(
+        "--save", action="store_true", help="store the observation as a baseline"
+    )
+    p_obs.add_argument("--name", help="baseline name, required with --save")
+    p_obs.add_argument("--db", default=baseline_store.DEFAULT_DB)
+    p_obs.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_obs.add_argument("--json", action="store_true", help="emit JSON")
+    p_obs.set_defaults(func=cmd_observe)
 
     p_trend = sub.add_parser(
         "trend", help="detect slow drift across stored baselines of the same name"

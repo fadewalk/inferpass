@@ -174,6 +174,64 @@ and memory yields F4. The answer is the minimum, and the bottleneck is the name
 of the term that produced it. This is why the report can say *why* capacity is
 what it is instead of only *what* it is.
 
+### F10 — Quantile from Prometheus buckets
+
+```
+rank        = q × total
+found       = first bucket whose cumulative count ≥ rank
+quantile    = low_le + (high_le − low_le) × (rank − low_count) / (high_count − low_count)
+```
+
+This is Prometheus' `histogram_quantile`, including the case that matters:
+when `found` is the `+Inf` bucket, the result is the previous bucket's upper
+bound. That is a **floor**, not an estimate — every request in the tail could be
+arbitrarily slower. `observe` reports it as a number because that is what the
+data supports, and the note in the report says so.
+
+Fails when: the bucket layout is coarse near the SLO (a 100 ms gap makes the
+interpolation guesswork), or the histogram was recorded with a different
+definition than the benchmark (vLLM records TPOT as
+`(e2e − TTFT) / (output_tokens − 1)`, and zero for one-token responses;
+`vllm bench serve` excludes those, so the two p95 values are not identical by
+construction).
+
+### F11 — SLO attainment, and why it is a bound
+
+```
+ttft_ratio = ratio_below(ttft_buckets, ttft_slo)
+tpot_ratio = ratio_below(tpot_buckets, tpot_slo)
+both_lower = max(0, ttft_ratio + tpot_ratio − 1)     Fréchet
+both_upper = min(ttft_ratio, tpot_ratio)             Fréchet
+```
+
+Two one-dimensional histograms cannot tell you how many requests satisfied both
+constraints: the correlation is missing. The report prints the Fréchet bounds and
+never a single "goodput %", because a precise-looking number with an unknown
+error of up to 100% is worse than an honest interval.
+
+Fails when: the two constraints are strongly correlated (long prompts are slow to
+first token *and* slow per token) — then the truth sits near the upper bound. It
+also cannot exclude aborted requests from the histogram: vLLM records latency for
+every finished request, including ones that ended by length.
+
+### F12 — Observed unit cost
+
+```
+tokens      = generation_tokens_total(after) − generation_tokens_total(before)
+rate        = tokens / window_s
+cost_per_1M = hourly_cost_usd × (window_s / 3600) / tokens × 1e6
+```
+
+For a single snapshot, `window_s` is the process uptime and the result is a
+**lifetime average** — it includes cold start, warmup and any idle period since
+boot. Two snapshots give the interval cost, which is what an incident review
+wants. A counter that goes backwards means a restart; the tool then refuses to
+compute a rate rather than averaging across the restart.
+
+Fails when: `hourly_cost_usd` comes from the plan (list price), not the bill.
+Spot instances, reserved capacity and egress are not in it. This number answers
+"is this configuration economical", not "what did finance pay".
+
 ## 3. Hardware constants
 
 All values are **dense** peaks. Vendor pages quote sparse numbers (usually 2×)
@@ -264,6 +322,17 @@ If a number matters to a purchase, it must come from a measurement, not from
 - [IETF draft: benchmarking terminology for AI fabrics](https://www.ietf.org/archive/id/draft-calabria-bmwg-ai-fabric-terminology-02.html) —
   the `Inference_Goodput` definition, which explicitly counts only requests that
   complete without preemption or error
+
+**Metrics and SLO verification**
+
+- [vLLM production metrics](https://docs.vllm.ai/en/stable/design/metrics/) —
+  every metric name `observe` reads, the TPOT definition, and the note that the
+  histogram excludes nothing
+- [Prometheus `histogram_quantile`](https://prometheus.io/docs/prometheus/latest/querying/functions/#histogram_quantile)
+  — the interpolation and the `+Inf` bucket behaviour implemented in F10
+- [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/)
+  — the text format `metrics.py` parses
+- The Fréchet bounds on joint probability (standard result): P(A∩B) is between max(0, P(A)+P(B)−1) and min(P(A), P(B)) — used in F11.
 
 **Hardware**
 

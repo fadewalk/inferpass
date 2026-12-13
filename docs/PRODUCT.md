@@ -31,20 +31,21 @@ research topic (DistServe and successors), but not as a release decision in a
 pipeline. Cost exists as allocation (OpenCost) but not as unit economics at a
 given SLO.
 
-The gate compares two runs; `trend` compares a sequence. Neither is a dashboard:
-the first answers "is this change acceptable", the second "is this service
-quietly getting worse". Both are absent from the tools above, which only ever
-look at one run at a time.
+The gate compares two runs; `trend` compares a sequence; `observe` compares a
+prediction with the live service. None of them is a dashboard: the first answers
+"is this change acceptable", the second "is this service quietly getting worse",
+the third "was the plan right". All three are absent from the tools above, which
+only ever look at one run at a time.
 
 That is the wedge: **the decision layer between measurement and action.**
 
 ## Three-step product ladder
 
 ```
-  1. plan/sweep            2. gate + trend           3. headroom
-  ─────────────            ───────────────           ─────────
-  no cluster needed   →    one GPU job in CI    →    continuous exporter
-  pip install              exit code                 Prometheus metric
+  1. plan/sweep            2. gate + trend           3. observe + headroom
+  ─────────────            ───────────────           ─────────────────────
+  no cluster needed   →    one GPU job in CI    →    live snapshot + exporter
+  pip install              exit code                 predicted vs actual
   free, PLG entry          the habit, stickiness      the platform, revenue
 ```
 

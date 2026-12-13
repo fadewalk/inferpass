@@ -6,6 +6,7 @@ from typing import Any, List
 
 from .estimator import Estimate
 from .gate import GateResult
+from .observe import ObserveResult
 from .schema import Plan
 from .trend import MetricTrend
 
@@ -336,4 +337,114 @@ def render_gate(result: GateResult) -> str:
         "provides them; otherwise the verdict is a point estimate and should be "
         "treated as weaker evidence.",
     ]
+    return "\n".join(lines) + "\n"
+
+
+def render_observe(result: ObserveResult) -> str:
+    obs = result.observation
+    exp = result.expectation
+    window = {
+        "interval": f"{_f(obs.window_s, 0, 's')} (two snapshots)",
+        "lifetime": f"{_f(obs.window_s, 0, 's')} (process lifetime)",
+        "none": "not provided",
+    }[obs.window_kind]
+
+    rows = []
+    for check in result.checks:
+        delta = "-" if check.delta_pct is None else f"{check.delta_pct:+.1f}%"
+        rows.append(
+            [
+                check.label,
+                _f(check.expected, 2),
+                _f(check.observed, 2),
+                delta,
+                check.verdict,
+            ]
+        )
+
+    lines = [
+        f"# inferpass observe — {result.verdict}",
+        "",
+        f"- metrics: `{obs.source}`",
+        f"- expected: `{exp.source}` ({exp.kind})",
+        f"- window: {window}",
+        f"- tolerance: ±{result.tolerance_pct:.0f}%",
+        "",
+        "## Predicted vs observed",
+        "",
+        _table(["metric", "expected", "observed", "delta", "verdict"], rows),
+    ]
+
+    if obs.ttft_slo_ratio is not None or obs.tpot_slo_ratio is not None:
+        slo_rows = []
+        if obs.ttft_slo_ratio is not None and exp.ttft_slo_ms is not None:
+            slo_rows.append(
+                [f"TTFT ≤ {exp.ttft_slo_ms:.0f} ms", f"{obs.ttft_slo_ratio * 100:.2f}%"]
+            )
+        if obs.tpot_slo_ratio is not None and exp.tpot_slo_ms is not None:
+            slo_rows.append(
+                [f"TPOT ≤ {exp.tpot_slo_ms:.0f} ms", f"{obs.tpot_slo_ratio * 100:.2f}%"]
+            )
+        if obs.slo_ratio_lower is not None:
+            slo_rows.append(["both (lower bound)", f"{obs.slo_ratio_lower * 100:.2f}%"])
+        if obs.slo_ratio_upper is not None:
+            slo_rows.append(["both (upper bound)", f"{obs.slo_ratio_upper * 100:.2f}%"])
+        lines += ["", "## SLO attainment", "", _table(["constraint", "requests"], slo_rows)]
+        if exp.attainment is not None:
+            target = exp.attainment * 100
+            if obs.slo_ratio_upper is None:
+                mark = ""
+            elif obs.slo_ratio_upper >= exp.attainment:
+                mark = "meets"
+            else:
+                mark = "misses"
+            if mark:
+                lines += [
+                    "",
+                    f"Declared target: **{target:.1f}%**. Within the bounds above this "
+                    f"observation **{mark}** it.",
+                ]
+
+    state = []
+    if obs.running is not None:
+        state.append(f"running {obs.running:.0f}")
+    if obs.waiting is not None:
+        state.append(f"waiting {obs.waiting:.0f}")
+    if obs.kv_cache_usage is not None:
+        state.append(f"KV cache {obs.kv_cache_usage * 100:.0f}%")
+    if state:
+        lines += ["", "## Service state", "", "- " + ", ".join(state)]
+
+    if result.verdict == "WORSE":
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "The service is outside tolerance of what `plan` promised. Check the plan's "
+            "efficiency factors against a measured run before blaming the deployment: "
+            "`prefill_efficiency` and `decode_efficiency` are calibration parameters, "
+            "not hardware constants. If they were never calibrated, this file is the "
+            "calibration.",
+        ]
+    elif result.verdict == "MATCH":
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "Observed metrics are within tolerance of the plan. The efficiency factors "
+            "used for this configuration are usable, and the next `plan` on the same "
+            "hardware starts from a defensible baseline.",
+        ]
+    else:
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "Not enough overlapping metrics to compare. Either the snapshot lacks the "
+            "vLLM histograms, the expected file lacks the matching fields, or no window "
+            "was given for throughput and cost.",
+        ]
+
+    if obs.notes:
+        lines += ["", "## Notes", ""] + [f"- {note}" for note in obs.notes]
     return "\n".join(lines) + "\n"

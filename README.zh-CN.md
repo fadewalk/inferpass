@@ -116,6 +116,32 @@ inferpass trend --name qwen3-h100 --fail-on-creep
 
 可直接查看生成好的示例：[examples/reports/trend.md](examples/reports/trend.md)；用 `./examples/trend-demo.sh` 可复现，不需要 GPU，也不需要网络。
 
+## 四、上线后验证当初的承诺
+
+`plan` 是预测。服务跑起来之后，一份快照就够核对它是否成立：
+
+```bash
+curl -s localhost:8000/metrics > snap.txt
+inferpass observe --metrics snap.txt --expect examples/qwen3-32b-h100.yaml --uptime-seconds 3600
+```
+
+```text
+# inferpass observe — WORSE
+
+| 指标              | 预期   | 实测   | 偏差   | 判定  |
+| TTFT p95 (ms)     | 362.74 | 419.51 | +15.7% | WORSE |
+| TPOT p95 (ms)     | 27.44  | 28.12  | +2.5%  | MATCH |
+| $/1M 输出 token   | 0.12   | 0.12   | +1.8%  | MATCH |
+
+SLO 达成：TTFT ≤ 800 ms 99.58%，TPOT ≤ 50 ms 100.00%
+```
+
+这是唯一一个拿「当初承诺」和「实际表现」对比的检查。看板回答「现在怎么样」，它回答「当初算得对不对」——而后者决定的是：该去校准效率系数，还是该回滚。
+
+两条规则保证不说谎：联合 SLO 达成率只给区间（两个一维直方图里没有相关性信息）；计数器归零时不给速率，也不跨重启做平均。
+
+`--save --name <基线名>` 会把这次观测写进 `gate` 和 `trend` 读的同一个库，运行期数据和发布数据共用一段历史。
+
 ## 它不是什么
 
 - **不是压测工具。** 压测请用 [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/)、[GuideLLM](https://github.com/vllm-project/guidellm)、[AIPerf](https://github.com/ai-dynamo/aiperf)，它们造负载比这个工具强得多。
@@ -128,7 +154,7 @@ inferpass trend --name qwen3-h100 --fail-on-creep
 | 层 | 工具 | 与 inferpass 的关系 |
 |---|---|---|
 | GPU 遥测 | DCGM Exporter | 不消费；容量假设硬件健康 |
-| 引擎指标 | vLLM / SGLang `/metrics` | 同一套信号定义，用于校准模型 |
+| 引擎指标 | vLLM / SGLang `/metrics` | 同一套信号定义；`observe` 读快照核对 plan |
 | 负载生成 | vLLM bench、GuideLLM、AIPerf | 读取它们的 JSON 输出 |
 | 成本分摊 | OpenCost + llm-d | 互补：分摊 vs 单元成本 |
 | 发布决策 | **inferpass** | 缺失的 Go / No-Go 层 |
@@ -139,6 +165,8 @@ inferpass trend --name qwen3-h100 --fail-on-creep
 - [x] `sweep` — 精度 × TP 对比
 - [x] `gate` — 基线 vs 候选，带 bootstrap 置信区间
 - [x] `baseline` — 本地 SQLite 基线库
+- [x] `trend` — 跨基线的累积漂移检测
+- [x] `observe` — 用 `/metrics` 快照核对当初的预测
 - [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] GuideLLM / AIPerf 原生解析器（当前是启发式）
 - [ ] `headroom` — 持续回答“还能接多少流量”的 exporter

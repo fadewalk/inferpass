@@ -1,0 +1,54 @@
+# Synthetic vLLM /metrics snapshot for the `inferpass observe` example.
+# The values are made up; only the exposition format is real.
+# Regenerate expectations with: inferpass plan -f examples/qwen3-32b-h100.yaml
+
+# HELP vllm:num_requests_running Number of requests currently running.
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{model_name="Qwen/Qwen3-32B"} 12.0
+# HELP vllm:num_requests_waiting Number of requests waiting.
+# TYPE vllm:num_requests_waiting gauge
+vllm:num_requests_waiting{model_name="Qwen/Qwen3-32B"} 3.0
+# HELP vllm:kv_cache_usage_perc Fraction of used KV cache blocks.
+# TYPE vllm:kv_cache_usage_perc gauge
+vllm:kv_cache_usage_perc{model_name="Qwen/Qwen3-32B"} 0.83
+# HELP vllm:prompt_tokens_total Number of prompt tokens processed.
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{model_name="Qwen/Qwen3-32B"} 1000000.0
+# HELP vllm:generation_tokens_total Number of generation tokens processed.
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total{model_name="Qwen/Qwen3-32B"} 25000000.0
+# HELP vllm:request_success_total Count of successfully processed requests.
+# TYPE vllm:request_success_total counter
+vllm:request_success_total{finished_reason="stop",model_name="Qwen/Qwen3-32B"} 1800.0
+vllm:request_success_total{finished_reason="length",model_name="Qwen/Qwen3-32B"} 200.0
+vllm:request_success_total{finished_reason="abort",model_name="Qwen/Qwen3-32B"} 0.0
+# HELP vllm:time_to_first_token_seconds Histogram of time to first token in seconds.
+# TYPE vllm:time_to_first_token_seconds histogram
+vllm:time_to_first_token_seconds_bucket{le="0.1",model_name="Qwen/Qwen3-32B"} 0.0
+vllm:time_to_first_token_seconds_bucket{le="0.15",model_name="Qwen/Qwen3-32B"} 20.0
+vllm:time_to_first_token_seconds_bucket{le="0.2",model_name="Qwen/Qwen3-32B"} 150.0
+vllm:time_to_first_token_seconds_bucket{le="0.25",model_name="Qwen/Qwen3-32B"} 400.0
+vllm:time_to_first_token_seconds_bucket{le="0.3",model_name="Qwen/Qwen3-32B"} 800.0
+vllm:time_to_first_token_seconds_bucket{le="0.35",model_name="Qwen/Qwen3-32B"} 1300.0
+vllm:time_to_first_token_seconds_bucket{le="0.4",model_name="Qwen/Qwen3-32B"} 1700.0
+vllm:time_to_first_token_seconds_bucket{le="0.42",model_name="Qwen/Qwen3-32B"} 1905.0
+vllm:time_to_first_token_seconds_bucket{le="0.44",model_name="Qwen/Qwen3-32B"} 1940.0
+vllm:time_to_first_token_seconds_bucket{le="0.5",model_name="Qwen/Qwen3-32B"} 1970.0
+vllm:time_to_first_token_seconds_bucket{le="0.75",model_name="Qwen/Qwen3-32B"} 1990.0
+vllm:time_to_first_token_seconds_bucket{le="1.0",model_name="Qwen/Qwen3-32B"} 1998.0
+vllm:time_to_first_token_seconds_bucket{le="+Inf",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:time_to_first_token_seconds_count{model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:time_to_first_token_seconds_sum{model_name="Qwen/Qwen3-32B"} 632.4
+# HELP vllm:request_time_per_output_token_seconds Per-request TPOT in seconds.
+# TYPE vllm:request_time_per_output_token_seconds histogram
+vllm:request_time_per_output_token_seconds_bucket{le="0.005",model_name="Qwen/Qwen3-32B"} 10.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.01",model_name="Qwen/Qwen3-32B"} 400.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.015",model_name="Qwen/Qwen3-32B"} 900.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.02",model_name="Qwen/Qwen3-32B"} 1200.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.025",model_name="Qwen/Qwen3-32B"} 1800.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.03",model_name="Qwen/Qwen3-32B"} 1960.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.04",model_name="Qwen/Qwen3-32B"} 1990.0
+vllm:request_time_per_output_token_seconds_bucket{le="0.05",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_time_per_output_token_seconds_bucket{le="+Inf",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_time_per_output_token_seconds_count{model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_time_per_output_token_seconds_sum{model_name="Qwen/Qwen3-32B"} 54.1

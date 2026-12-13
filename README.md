@@ -132,6 +132,39 @@ the store exists at all, and the one thing none of the tools in
 A reproducible example is in [examples/reports/trend.md](examples/reports/trend.md);
 regenerate it with `./examples/trend-demo.sh` (no GPU, no network).
 
+## 4. Verify the promise after deploy
+
+`plan` is a prediction. One snapshot from the running service is enough to check
+whether it held:
+
+```bash
+curl -s localhost:8000/metrics > snap.txt
+inferpass observe --metrics snap.txt --expect examples/qwen3-32b-h100.yaml --uptime-seconds 3600
+```
+
+```text
+# inferpass observe — WORSE
+
+| metric              | expected | observed | delta  | verdict |
+| TTFT p95 (ms)       | 362.74   | 419.51   | +15.7% | WORSE   |
+| TPOT p95 (ms)       | 27.44    | 28.12    | +2.5%  | MATCH   |
+| $/1M output tokens  | 0.12     | 0.12     | +1.8%  | MATCH   |
+
+SLO attainment: TTFT ≤ 800 ms 99.58%, TPOT ≤ 50 ms 100.00%
+```
+
+This is the only check that compares **what you promised** with **what the
+service did**. A dashboard answers "how is it now"; this answers "was the plan
+right", which is the question that decides between recalibrating the efficiency
+factors and rolling back.
+
+Two rules keep it honest: joint SLO attainment is printed as a range, because two
+one-dimensional histograms do not contain the correlation; and a counter that
+reset between snapshots yields no rate instead of an averaged one.
+
+`--save --name <baseline>` writes the observation into the same store `gate` and
+`trend` read, so runtime data and release data share one history.
+
 ## What it is not
 
 - **Not a benchmark runner.** Use [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/), [GuideLLM](https://github.com/vllm-project/guidellm) or [AIPerf](https://github.com/ai-dynamo/aiperf). They generate load better than this tool ever will.
@@ -144,7 +177,7 @@ regenerate it with `./examples/trend-demo.sh` (no GPU, no network).
 | Layer | Tool | inferpass's relationship |
 |---|---|---|
 | GPU telemetry | DCGM Exporter | consumes nothing; capacity assumes healthy hardware |
-| Engine metrics | vLLM / SGLang `/metrics` | same signal definitions, used to calibrate the model |
+| Engine metrics | vLLM / SGLang `/metrics` | same signal definitions; `observe` reads a snapshot to check the plan |
 | Load generation | vLLM bench, GuideLLM, AIPerf | reads their JSON output |
 | Cost allocation | OpenCost + llm-d | complements: allocation vs unit cost |
 | Release decision | **inferpass** | the missing Go / No-Go layer |
@@ -155,6 +188,8 @@ regenerate it with `./examples/trend-demo.sh` (no GPU, no network).
 - [x] `sweep` — precision × TP comparison
 - [x] `gate` — baseline vs candidate with bootstrap CI
 - [x] `baseline` — local SQLite store
+- [x] `trend` — cumulative drift across stored baselines
+- [x] `observe` — predicted vs actual SLOs from a `/metrics` snapshot
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
 - [ ] GuideLLM and AIPerf native parsers (current parser is heuristic)
 - [ ] `headroom` — continuous "how much more traffic fits" exporter

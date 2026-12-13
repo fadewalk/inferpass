@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented here.
 
+## [0.4.0] - 2026-12-13
+
+The other half of the gate: what the plan promised vs what the service did.
+
+### Added
+
+- **`inferpass observe --metrics <snapshot> --expect <plan>`** reads a
+  Prometheus text snapshot from a running vLLM, computes TTFT/TPOT p95 and SLO
+  attainment, and compares them with the plan's prediction. Writes a report and
+  exits 1 when the service is outside tolerance.
+- `--previous` + `--window-seconds` measure an interval between two scrapes;
+  `--uptime-seconds` gives a lifetime average from a single one. A counter that
+  reset yields no rate instead of a wrong one.
+- SLO attainment is reported per constraint plus the upper and lower bounds for
+  "both", because two one-dimensional histograms cannot know the correlation.
+- `--save --name <baseline>` stores the observation in the same SQLite store
+  `gate` and `trend` read, so runtime and release data share one history.
+- `src/inferpass/metrics.py`: a ~150-line Prometheus text parser and
+  `histogram_quantile`, with no client library and no running Prometheus.
+
+### Changed
+
+- `baseline list` formats numbers instead of printing full float precision.
+
+### Notes
+
+- `observe` never guesses: a missing histogram yields `None` with a note, and an
+  unreadable expectation yields `UNKNOWN`, never `MATCH`.
+
 ## [0.3.0] - 2026-12-13
 
 The first feature that needs history rather than two files.

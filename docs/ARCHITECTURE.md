@@ -28,6 +28,14 @@ inside a locked-down CI container, offline, with no daemon.
                                      ▼
                               stdout / -o file
 
+  /metrics snapshot ──▶ ┌──────────────────────────┐      ┌──────────────┐
+  (Prometheus text)     │  metrics.py → observe.py │◀─────│ plan.yaml /  │
+                        │  histogram → quantile    │      │ plan --json  │
+                        └────────────┬─────────────┘      └──────────────┘
+                                     │ Observation
+                                     ▼
+                              report.py → exit 0/1
+
   bench-*.json ───────▶ ┌──────────────────────────┐
   (vLLM, GuideLLM,      │  bench.py                │  normalize foreign
    AIPerf)              │  heuristic JSON walker   │  output → BenchResult
@@ -56,6 +64,8 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `schema.py` | The config contract: `Plan`, `ModelSpec`, `HardwareSpec`, `SLOSpec`, `WorkloadSpec`, `Options`; `validate_plan` | Compute anything. Import `estimator` |
 | `catalog.py` | Reference data for GPUs and models; default filling | Validate user input (that is schema's job) |
 | `estimator.py` | The model: memory, latency, constraints, goodput, cost, bottleneck | Read files, print, exit |
+| `metrics.py` | Prometheus text → samples; `histogram_quantile` and `ratio_below` | Know about vLLM, files, or verdicts |
+| `observe.py` | Live metrics + a plan → `Observation`, then `Check`s against what was promised | Read files itself (cli does), or re-implement engine internals |
 | `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
 | `baseline.py` | Persisting `BenchResult` rows, reading the latest by name, reading a name's history | Interpret metrics |
 | `gate.py` | The verdict for two runs: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files, argparse or history |
@@ -64,7 +74,8 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
 
 Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
-bench, gate, baseline, trend, report}`. `trend` imports `bench` only, so it can
+bench, gate, baseline, trend, metrics, observe, report}`. `metrics` imports
+nothing from the package, so it can be tested against raw text. `trend` imports `bench` only, so it can
 be tested with plain objects. `estimator` imports `schema` and `catalog`.
 Nothing imports `cli`.
 
@@ -148,6 +159,23 @@ the budget as well as the step count (`min_run`), so a 3-step run that nets 2% i
 noise. `improving` is reported, never failed — the gate is where a change gets
 rejected, and a trend can only refuse to bless a sequence.
 
+### 3.5 `observe`
+
+```
+read --metrics → metrics.parse → buckets → quantile(0.95) per histogram
+              → ratio_below(ttft_slo), ratio_below(tpot_slo) → Fréchet bounds
+              → counters: delta vs --previous, or total vs --uptime-seconds
+              → cost: hourly_cost × window / tokens
+              → load_expectation(--expect) → expected p95s and $/M
+              → compare(tolerance) → MATCH | WORSE | BETTER | UNKNOWN
+              → report.py → exit 0/1  (and --save writes a BenchResult)
+```
+
+Two constraints worth stating: the joint attainment is printed as a **range**,
+because two one-dimensional histograms do not contain the correlation; and when
+a counter goes backwards the rate becomes `None` with a note, never a number
+averaged across a restart.
+
 ## 4. Invariants
 
 These hold everywhere and are the things to check when changing code:
@@ -168,7 +196,13 @@ These hold everywhere and are the things to check when changing code:
 8. **`gate` never looks at history and `trend` never looks at plans.** Two
    verdicts, two inputs, no cross-talk: a single step cannot be excused by a
    long trend, and a long trend cannot be dismissed by a single pass.
-9. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
+9. **`observe` never fabricates a metric.** A missing histogram yields `None`
+   plus a note; an unknown expectation yields `UNKNOWN`, never `MATCH`. The
+   difference between "healthy" and "not measured" is the whole point.
+10. **`observe` reads the engine's own numbers.** It does not re-derive TTFT or
+    TPOT from tokens: vLLM already records them, and a second definition would
+    disagree at exactly the moments that matter.
+11. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
    Mixing them is the most common review comment.
 
 ## 5. Extension points
