@@ -6,8 +6,8 @@
 
 | metric | baseline | candidate | delta | threshold | 95% CI | verdict |
 |---|---|---|---|---|---|---|
-| TTFT p95 (ms) | 402.00 | 455.00 | +13.2% | 10% | [-9.0, +46.6] | WARN |
-| TPOT p95 (ms) | 31.80 | 33.00 | +3.8% | 10% | [-34.4, +14.7] | OK |
+| TTFT p95 (ms) | 402.00 | 455.00 | +13.2% | 10% | [-0.1, +30.7] | WARN |
+| TPOT p95 (ms) | 31.80 | 33.00 | +3.8% | 10% | [-10.5, +13.8] | OK |
 | Output throughput (tok/s) | 8,207.00 | 7,950.00 | -3.1% | 5% | - | OK |
 | Request throughput (req/s) | 16.03 | 15.50 | -3.3% | 5% | - | OK |
 

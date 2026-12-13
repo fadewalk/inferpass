@@ -5,24 +5,25 @@ question a capacity review actually asks: given this model, this GPU, this
 workload and this SLO, roughly how many concurrent requests fit, what goodput
 does that produce, and what does a million tokens cost?
 
-The two regimes that matter:
+The model follows the roofline idea (Williams, Waterman & Patterson, CACM 2009):
+each phase is bounded by whichever roof it hits first.
 
-* prefill is compute bound  -> TTFT  ~ 2 * active_params * prompt / FLOPS
+* prefill is compute bound  -> TTFT ~ 2 * active_params * prompt / peak_flops
 * decode  is bandwidth bound -> TPOT ~ bytes_read_per_step / HBM_bandwidth
 
-Both are scaled by efficiency factors that should be calibrated against
-measured runs (see `inferpass gate`). Treat the output as a hypothesis with a
-wide error bar, then let benchmarks narrow it.
+Both are scaled by efficiency factors that must be calibrated against measured
+runs (see `inferpass gate`). Every formula, every constant and every known
+failure mode is documented in docs/REFERENCES.md and docs/DESIGN.md.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Optional
 
 from .catalog import resolve_gpu, resolve_model
-from .schema import HardwareSpec, ModelSpec, Plan
+from .schema import FP8_FAMILY, HardwareSpec, ModelSpec, Plan
 
 GIB = 1024.0 ** 3
 
@@ -51,8 +52,11 @@ class Estimate:
     goodput_total_tokens_s: float
 
     hourly_cost_usd: float
-    cost_per_million_output_tokens: float
-    cost_per_million_total_tokens: float
+    billed_gpus: int
+    # None when the SLO cannot be met at all: no SLO-compliant work is produced,
+    # so a $/M-token number would be meaningless rather than infinite.
+    cost_per_million_output_tokens: Optional[float]
+    cost_per_million_total_tokens: Optional[float]
 
     bottleneck: str
     headroom_vs_target: Optional[float]
@@ -60,6 +64,9 @@ class Estimate:
     notes: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
+        def money(value: Optional[float]) -> Optional[float]:
+            return None if value is None else round(value, 4)
+
         return {
             "model": self.model,
             "gpu": self.gpu,
@@ -86,11 +93,12 @@ class Estimate:
             },
             "cost": {
                 "hourly_cost_usd": round(self.hourly_cost_usd, 2),
-                "usd_per_million_output_tokens": round(
-                    self.cost_per_million_output_tokens, 4
+                "billed_gpus": self.billed_gpus,
+                "usd_per_million_output_tokens": money(
+                    self.cost_per_million_output_tokens
                 ),
-                "usd_per_million_total_tokens": round(
-                    self.cost_per_million_total_tokens, 4
+                "usd_per_million_total_tokens": money(
+                    self.cost_per_million_total_tokens
                 ),
             },
             "diagnosis": {
@@ -118,19 +126,48 @@ def _effective_hardware(plan: Plan) -> HardwareSpec:
     return hw
 
 
+def peak_flops(hw: HardwareSpec, dtype: str) -> tuple:
+    """Dense tensor-core FLOPs/s for this dtype, plus a note when guessed.
+
+    FP8 executes on the FP8 pipe when the part has one. Ampere and consumer Ada
+    do not; there the FP8 weights are dequantized and run at the BF16 rate, so
+    using the BF16 number is the honest answer rather than a 2x fantasy.
+    """
+    key = dtype.lower()
+    bf16 = (hw.tflops_bf16 or 0.0) * 1e12
+    fp8 = (hw.tflops_fp8 or 0.0) * 1e12
+    if key in FP8_FAMILY:
+        if fp8 > 0:
+            return fp8, None
+        if bf16 > 0:
+            return bf16, (
+                f"{hw.name} has no native FP8 tensor cores; treating {dtype} as "
+                "running at the BF16 rate. Expect no prefill speedup from precision."
+            )
+    if bf16 <= 0:
+        raise ValueError(
+            "hardware is missing tflops_bf16 / tflops_fp8; provide it or pick a "
+            "catalog GPU"
+        )
+    return bf16, None
+
+
 def estimate(plan: Plan) -> Estimate:
     model: ModelSpec = resolve_model(plan.model)
     hw = _effective_hardware(plan)
     opt = plan.options
     slo = plan.slo
     wl = plan.workload
+    notes: List[str] = []
 
     tp = hw.tp
     vram_bytes = (hw.vram_gb or 0) * GIB
     bw_bytes_s = (hw.bw_gbps or 0) * 1e9
-    flops = (hw.tflops_bf16 or 0) * 1e12
-    if vram_bytes <= 0 or bw_bytes_s <= 0 or flops <= 0:
-        raise ValueError("hardware is missing vram_gb / bw_gbps / tflops_bf16")
+    if vram_bytes <= 0 or bw_bytes_s <= 0:
+        raise ValueError("hardware is missing vram_gb / bw_gbps")
+    flops, flops_note = peak_flops(hw, model.dtype)
+    if flops_note:
+        notes.append(flops_note)
     if not hw.hourly_usd:
         raise ValueError(
             "hardware.hourly_usd is required for cost output "
@@ -142,7 +179,6 @@ def estimate(plan: Plan) -> Estimate:
     overhead = opt.overhead_gb * GIB
     usable = vram_bytes * opt.gpu_mem_util - weight_per_gpu - overhead
     kv_per_token = model.kv_bytes_per_token
-    notes: List[str] = []
 
     fits = usable > 0
     if not fits:
@@ -158,15 +194,29 @@ def estimate(plan: Plan) -> Estimate:
 
     kv_pool_per_gpu_gb = usable / GIB
     max_tokens_in_kv = int(usable / kv_per_token)
+    # Peak-footprint accounting: every sequence is assumed to hold its full
+    # prompt+output in the cache at once. Conservative by design (see DESIGN.md).
     max_seqs_by_memory = int(
         max_tokens_in_kv * opt.kv_watermark / max(1, wl.total_tokens)
     )
 
     # --- prefill (TTFT) ---------------------------------------------------
-    # 2 FLOPs per active parameter per token, forward pass only.
-    prefill_flops = 2.0 * model.effective_params_b * 1e9 * wl.prompt_tokens
+    # 2 FLOPs per active parameter per token, plus attention's quadratic term:
+    # per layer, Q@K^T and score@V cost 2 * 2 * n^2 * head_dim * heads, which
+    # collapses to 4 * n^2 * hidden. Small at 1k tokens, material past 8k.
+    mlp_flops = 2.0 * model.effective_params_b * 1e9 * wl.prompt_tokens
+    attention_flops = 4.0 * model.layers * (wl.prompt_tokens ** 2) * model.hidden
+    prefill_flops = mlp_flops + attention_flops
     prefill_seconds = prefill_flops / (flops * tp * opt.prefill_efficiency)
     ttft_base_ms = prefill_seconds * 1000.0
+
+    attention_share = attention_flops / prefill_flops if prefill_flops else 0.0
+    if attention_share > 0.10:
+        notes.append(
+            f"attention is {attention_share:.0%} of prefill FLOPs at "
+            f"{wl.prompt_tokens:,} prompt tokens; long-context runs are dominated "
+            "by it, so chunked prefill and prefix caching matter more than TP here."
+        )
 
     # --- decode (TPOT) ----------------------------------------------------
     # Average context held during generation: prompt plus half the output.
@@ -202,20 +252,18 @@ def estimate(plan: Plan) -> Estimate:
     }
     bottleneck = min(limits, key=lambda k: limits[k])
     best = int(max(0, min(limits.values())))
+    infeasible = best <= 0
 
-    if best <= 0:
-        # Even a single request misses the SLO; report it honestly at c=1.
+    if infeasible:
+        # Even a single request misses the SLO. Report it honestly at c=1, but
+        # goodput is zero by definition: no SLO-compliant work is produced.
         best = 1
+        bottleneck = "infeasible_slo"
         notes.append(
             "SLO is not met even at concurrency 1: the target is infeasible on "
             "this hardware/model/precision combination."
         )
-        bottleneck = "infeasible_slo"
-
-    best_ttft = ttft_ms_at(best)
-    best_tpot = tpot_ms_at(best)
-
-    if bottleneck == "max_num_seqs_cap":
+    elif bottleneck == "max_num_seqs_cap":
         notes.append(
             f"capacity is capped by options.max_num_seqs={opt.max_num_seqs}, "
             "not by hardware; raise it carefully and re-check TPOT."
@@ -236,16 +284,31 @@ def estimate(plan: Plan) -> Estimate:
             "SLO. Levers: chunked prefill, prefix caching, more TP, or a looser TTFT SLO."
         )
 
+    best_ttft = ttft_ms_at(best)
+    best_tpot = tpot_ms_at(best)
+
     # --- goodput and cost -------------------------------------------------
     e2e_ms = best_ttft + best_tpot * wl.output_tokens
-    e2e_s = max(e2e_ms / 1000.0, 1e-9)
-    goodput_req_s = best / e2e_s
-    goodput_out_s = goodput_req_s * wl.output_tokens
-    goodput_total_s = goodput_req_s * wl.total_tokens
+    if infeasible:
+        # DistServe / NVIDIA AIPerf definition: goodput counts only requests
+        # that meet every SLO. None do, so it is zero, not "throughput at c=1".
+        goodput_req_s = 0.0
+        goodput_out_s = 0.0
+        goodput_total_s = 0.0
+    else:
+        e2e_s = max(e2e_ms / 1000.0, 1e-9)
+        goodput_req_s = best / e2e_s
+        goodput_out_s = goodput_req_s * wl.output_tokens
+        goodput_total_s = goodput_req_s * wl.total_tokens
 
-    hourly = hw.hourly_usd * hw.count
-    cost_m_out = hourly * 1e6 / max(goodput_out_s * 3600.0, 1e-9)
-    cost_m_total = hourly * 1e6 / max(goodput_total_s * 3600.0, 1e-9)
+    billed_gpus = tp if opt.cost_basis == "tp" else hw.count
+    hourly = hw.hourly_usd * billed_gpus
+    if infeasible or goodput_out_s <= 0.0:
+        cost_m_out: Optional[float] = None
+        cost_m_total: Optional[float] = None
+    else:
+        cost_m_out = hourly * 1e6 / max(goodput_out_s * 3600.0, 1e-9)
+        cost_m_total = hourly * 1e6 / max(goodput_total_s * 3600.0, 1e-9)
 
     headroom = None
     if wl.target_qps:
@@ -256,7 +319,13 @@ def estimate(plan: Plan) -> Estimate:
                 f"shortfall {abs(headroom) * 100:.0f}%."
             )
 
-    if model.dtype in ("fp16", "bf16"):
+    if opt.cost_basis == "tp" and billed_gpus < hw.count:
+        notes.append(
+            f"cost is charged for {billed_gpus} GPU(s) (cost_basis=tp); the node has "
+            f"{hw.count}. If the remaining {hw.count - billed_gpus} cannot serve "
+            "another replica, use cost_basis: count."
+        )
+    if model.dtype in ("fp16", "bf16") and (hw.tflops_fp8 or 0) > 0:
         notes.append(
             "Weights are 16-bit. FP8 typically cuts weight and KV bytes in half "
             "and is the cheapest capacity win on Hopper/Blackwell if accuracy allows."
@@ -291,6 +360,7 @@ def estimate(plan: Plan) -> Estimate:
         goodput_output_tokens_s=goodput_out_s,
         goodput_total_tokens_s=goodput_total_s,
         hourly_cost_usd=hourly,
+        billed_gpus=billed_gpus,
         cost_per_million_output_tokens=cost_m_out,
         cost_per_million_total_tokens=cost_m_total,
         bottleneck=bottleneck,
@@ -300,10 +370,13 @@ def estimate(plan: Plan) -> Estimate:
     )
 
 
+def _cost_key(est: Estimate) -> float:
+    value = est.cost_per_million_output_tokens
+    return float("inf") if value is None else value
+
+
 def sweep(plan: Plan, tps: Optional[List[int]] = None) -> List[Estimate]:
     """Compare precision/TP combinations and return them best-cost first."""
-    from dataclasses import replace
-
     dtypes = ["bf16", "fp8"]
     if plan.model.dtype not in dtypes:
         dtypes.insert(0, plan.model.dtype)
@@ -327,5 +400,5 @@ def sweep(plan: Plan, tps: Optional[List[int]] = None) -> List[Estimate]:
                 results.append(estimate(variant))
             except ValueError:
                 continue
-    results.sort(key=lambda e: e.cost_per_million_output_tokens)
+    results.sort(key=_cost_key)
     return results

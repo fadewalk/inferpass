@@ -25,6 +25,12 @@ def _f(value, digits=2, suffix="") -> str:
     return f"{value:,.{digits}f}{suffix}"
 
 
+def _usd(value) -> str:
+    if value is None:
+        return "-"
+    return f"${value:,.2f}"
+
+
 def render_plan(plan: Plan, est: Estimate) -> str:
     slo = plan.slo
     wl = plan.workload
@@ -55,8 +61,21 @@ def render_plan(plan: Plan, est: Estimate) -> str:
                 ],
                 [
                     "cost",
-                    f"${est.cost_per_million_output_tokens:.2f} / 1M output tokens · "
-                    f"${est.cost_per_million_total_tokens:.2f} / 1M total tokens",
+                    (
+                        f"{_usd(est.cost_per_million_output_tokens)} / 1M output "
+                        f"tokens · {_usd(est.cost_per_million_total_tokens)} / 1M "
+                        "total tokens"
+                        if est.cost_per_million_output_tokens is not None
+                        else "n/a — no SLO-compliant traffic at this configuration"
+                    ),
+                ],
+                [
+                    "cost basis",
+                    (
+                        f"{est.billed_gpus} GPU(s) billed at "
+                        f"{_usd(est.hourly_cost_usd / max(est.billed_gpus, 1))}/GPU/h "
+                        f"(cost_basis={plan.options.cost_basis})"
+                    ),
                 ],
                 ["bottleneck", est.bottleneck],
                 [
@@ -173,7 +192,7 @@ def render_sweep(estimates: List[Estimate]) -> str:
                     f"{e.goodput_output_tokens_s:,.0f}",
                     f"{e.ttft_ms:.0f} ms",
                     f"{e.tpot_ms:.1f} ms",
-                    f"${e.cost_per_million_output_tokens:.2f}",
+                    _usd(e.cost_per_million_output_tokens),
                     e.bottleneck,
                 ]
                 for e in estimates

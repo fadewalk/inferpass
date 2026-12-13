@@ -11,7 +11,6 @@ Two things make this more than a diff:
 from __future__ import annotations
 
 import random
-import statistics
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -102,16 +101,33 @@ def _raw_for(result: BenchResult, metric: str) -> List[float]:
     return []
 
 
+def _quantile(values: List[float], q: float) -> float:
+    """Nearest-rank quantile, matching how benchmark tools report p95."""
+    ordered = sorted(values)
+    index = int(round(q * (len(ordered) - 1)))
+    return ordered[min(len(ordered) - 1, max(0, index))]
+
+
 def _bootstrap_delta_ci(
-    base: List[float], cand: List[float], iterations: int = 1000, seed: int = 7
+    base: List[float],
+    cand: List[float],
+    iterations: int = 1000,
+    seed: int = 7,
+    q: float = 0.95,
 ) -> Optional[tuple]:
+    """Bootstrap CI on the *p95* delta, not the mean delta.
+
+    The gate compares p95 numbers, so resampling means would answer a different
+    question than the one the verdict is based on. Both sides are resampled with
+    replacement and the percentile delta is recomputed each iteration.
+    """
     if len(base) < 20 or len(cand) < 20:
         return None
     rng = random.Random(seed)
     deltas: List[float] = []
     for _ in range(iterations):
-        b = statistics.mean(rng.choices(base, k=len(base)))
-        c = statistics.mean(rng.choices(cand, k=len(cand)))
+        b = _quantile(rng.choices(base, k=len(base)), q)
+        c = _quantile(rng.choices(cand, k=len(cand)), q)
         if b == 0:
             continue
         deltas.append((c - b) / b * 100.0)
@@ -129,16 +145,23 @@ def _judge(
     threshold: float,
     ci: Optional[tuple],
 ) -> str:
+    """Three-band verdict, in this order:
+
+    1. Inside the threshold, or moving in the good direction -> ok.
+    2. Beyond the threshold and beyond 2x, with a CI that agrees -> fail.
+    3. Beyond the threshold but only moderately so, or with an inclusive CI
+       (the sample cannot tell the regression from noise) -> warn.
+
+    The "and" matters: a huge delta measured on three requests is a warn, and a
+    small delta with a tight interval is a warn. Only large *and* proven blocks.
+    Without raw samples there is no CI, so the 2x rule is the fallback.
+    """
     magnitude = abs(delta_pct)
-    regressed = (
-        delta_pct > 0 if direction == "lower_better" else delta_pct < 0
-    )
+    regressed = delta_pct > 0 if direction == "lower_better" else delta_pct < 0
     if not regressed or magnitude <= threshold:
         return "ok"
-    # A regression beyond 2x the threshold is treated as a hard failure.
     hard = magnitude > threshold * 2.0
     if ci is not None:
-        # Confidence interval must agree that the regression is real.
         clear = ci[0] > 0 if direction == "lower_better" else ci[1] < 0
         if not clear:
             return "warn"

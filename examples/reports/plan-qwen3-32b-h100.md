@@ -10,10 +10,11 @@
 | precision | fp8 |
 | tensor parallel | TP=1 |
 | max concurrency within SLO | 199 (SLO: TTFT ≤ 800 ms, TPOT ≤ 50 ms) |
-| goodput | 13.48 req/s · 6,903 output tok/s |
+| goodput | 13.81 req/s · 7,070 output tok/s |
 | cost | $0.12 / 1M output tokens · $0.04 / 1M total tokens |
+| cost basis | 1 GPU(s) billed at $3.00/GPU/h (cost_basis=tp) |
 | bottleneck | kv_memory |
-| headroom vs target | +574% |
+| headroom vs target | +590% |
 
 ## Memory (per GPU shard)
 
@@ -29,10 +30,10 @@
 
 | metric | at max concurrency | SLO | headroom |
 |---|---|---|---|
-| TTFT | 711 ms | 800 ms | +89 ms |
+| TTFT | 363 ms | 800 ms | +437 ms |
 | TPOT | 27.4 ms | 50 ms | +22.6 ms |
-| end-to-end | 14761 ms | - | - |
-| prefill only (c=1) | 151 ms | - | - |
+| end-to-end | 14412 ms | - | - |
+| prefill only (c=1) | 77 ms | - | - |
 
 ## Workload
 

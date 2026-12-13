@@ -2,6 +2,10 @@
 
 Everything is plain dataclasses so the tool stays dependency-light and can run
 inside a CI container with nothing but Python + PyYAML.
+
+Validation happens once, in `plan_from_dict`. A plan that reaches the estimator
+is guaranteed to be structurally sound and numerically sane: no zero divisors, no
+negative token counts, no TP wider than the machine.
 """
 
 from __future__ import annotations
@@ -28,6 +32,13 @@ DTYPE_BYTES = {
     "nvfp4": 0.5,
 }
 
+# dtypes that execute on the tensor cores at the FP8 rate (2x the BF16 rate on
+# Hopper and Blackwell). Only used to pick a peak FLOPS number, not to change
+# memory accounting.
+FP8_FAMILY = {"fp8", "int8"}
+
+COST_BASES = ("tp", "count")
+
 
 @dataclass
 class ModelSpec:
@@ -41,6 +52,9 @@ class ModelSpec:
     active_params_b: Optional[float] = None
     # Optional expert/MoE metadata, used only for reporting.
     experts: Optional[int] = None
+    # Multi-head latent attention (DeepSeek-style) stores one latent per token
+    # instead of a separate K and V per head. The formula below does not apply.
+    use_mla: bool = False
 
     @property
     def dtype_bytes(self) -> float:
@@ -57,7 +71,19 @@ class ModelSpec:
 
     @property
     def kv_bytes_per_token(self) -> float:
-        """KV cache bytes for one token of context (K and V, all layers)."""
+        """KV cache bytes for one token of context (K and V, all layers).
+
+        Matches vLLM: page = 2 (K/V) * block_size * num_kv_heads * head_size *
+        dtype_bytes; per token the block_size factor drops out. See
+        docs/REFERENCES.md. MLA models store a single latent vector and are
+        intentionally not modelled here.
+        """
+        if self.use_mla:
+            raise ConfigError(
+                f"{self.name} uses MLA; the per-token KV formula in this version "
+                "assumes separate K and V tensors. Provide kv_bytes_per_token "
+                "explicitly once MLA support lands."
+            )
         return 2.0 * self.layers * self.kv_heads * self.head_dim * self.dtype_bytes
 
     @property
@@ -76,6 +102,7 @@ class ModelSpec:
             "head_dim": self.head_dim,
             "dtype": self.dtype,
             "experts": self.experts,
+            "use_mla": self.use_mla,
         }
 
 
@@ -86,7 +113,9 @@ class HardwareSpec:
     tp: int = 1
     vram_gb: Optional[float] = None
     bw_gbps: Optional[float] = None
+    # Dense (not sparse) peak, which is what a serving engine actually sees.
     tflops_bf16: Optional[float] = None
+    tflops_fp8: Optional[float] = None
     hourly_usd: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -97,6 +126,7 @@ class HardwareSpec:
             "vram_gb": self.vram_gb,
             "bw_gbps": self.bw_gbps,
             "tflops_bf16": self.tflops_bf16,
+            "tflops_fp8": self.tflops_fp8,
             "hourly_usd": self.hourly_usd,
         }
 
@@ -143,6 +173,12 @@ class Options:
     overhead_gb: float = 2.0
     # Fraction of KV pool we allow to be occupied before calling it saturated.
     kv_watermark: float = 0.95
+    # How the hourly bill is attributed to this configuration:
+    #   "tp"    -> charge only the GPUs the shards actually occupy (default;
+    #              right for comparing TP degrees on the same machine)
+    #   "count" -> charge the whole node, which is what you pay if the node is
+    #              dedicated and cannot be shared by another replica
+    cost_basis: str = "tp"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -153,6 +189,7 @@ class Options:
             "max_num_seqs": self.max_num_seqs,
             "overhead_gb": self.overhead_gb,
             "kv_watermark": self.kv_watermark,
+            "cost_basis": self.cost_basis,
         }
 
 
@@ -209,6 +246,7 @@ def _expand_model_from_catalog(raw: Dict[str, Any]) -> Dict[str, Any]:
         "head_dim",
         "active_params_b",
         "experts",
+        "use_mla",
     ):
         if raw.get(field_name) is None:
             raw[field_name] = getattr(canonical, field_name)
@@ -232,6 +270,7 @@ def model_from_dict(raw: Dict[str, Any]) -> ModelSpec:
             float(raw["active_params_b"]) if raw.get("active_params_b") else None
         ),
         experts=int(raw["experts"]) if raw.get("experts") else None,
+        use_mla=bool(raw.get("use_mla", False)),
     )
 
 
@@ -247,6 +286,7 @@ def hardware_from_dict(raw: Dict[str, Any]) -> HardwareSpec:
         tflops_bf16=(
             float(raw["tflops_bf16"]) if raw.get("tflops_bf16") else None
         ),
+        tflops_fp8=float(raw["tflops_fp8"]) if raw.get("tflops_fp8") else None,
         hourly_usd=float(raw["hourly_usd"]) if raw.get("hourly_usd") else None,
     )
 
@@ -257,7 +297,7 @@ def plan_from_dict(raw: Dict[str, Any], source: str = "<inline>") -> Plan:
     slo_raw = raw.get("slo") or {}
     wl_raw = raw.get("workload") or {}
     opt_raw = raw.get("options") or {}
-    return Plan(
+    plan = Plan(
         model=model_from_dict(_require(raw, "model", "plan")),
         hardware=hardware_from_dict(_require(raw, "hardware", "plan")),
         slo=SLOSpec(
@@ -280,6 +320,74 @@ def plan_from_dict(raw: Dict[str, Any], source: str = "<inline>") -> Plan:
             max_num_seqs=int(opt_raw.get("max_num_seqs", 256)),
             overhead_gb=float(opt_raw.get("overhead_gb", 2.0)),
             kv_watermark=float(opt_raw.get("kv_watermark", 0.95)),
+            cost_basis=str(opt_raw.get("cost_basis", "tp")).lower(),
         ),
         source=source,
     )
+    validate_plan(plan)
+    return plan
+
+
+def validate_plan(plan: Plan) -> None:
+    """Fail fast with a message that names the offending field.
+
+    Every check here guards a divisor or an assumption the estimator makes.
+    A plan that passes this function cannot produce a division by zero.
+    """
+    m, h, s, w, o = (
+        plan.model,
+        plan.hardware,
+        plan.slo,
+        plan.workload,
+        plan.options,
+    )
+    checks = [
+        (m.params_b > 0, "model.params_b must be > 0"),
+        (m.layers > 0, "model.layers must be > 0"),
+        (m.hidden > 0, "model.hidden must be > 0"),
+        (m.kv_heads > 0, "model.kv_heads must be > 0"),
+        (m.head_dim > 0, "model.head_dim must be > 0"),
+        (
+            not m.use_mla,
+            "MLA models (DeepSeek-style latent attention) are not supported in "
+            "this version: they store one latent vector per token instead of K "
+            "and V, so the per-token KV formula would be off by roughly an order "
+            "of magnitude. See docs/REFERENCES.md before adding support.",
+        ),
+        (
+            m.active_params_b is None or 0 < m.active_params_b <= m.params_b,
+            "model.active_params_b must be > 0 and <= params_b",
+        ),
+        (h.count >= 1, "hardware.count must be >= 1"),
+        (h.tp >= 1, "hardware.tp must be >= 1"),
+        (h.tp <= h.count, "hardware.tp must be <= hardware.count"),
+        (s.ttft_ms > 0, "slo.ttft_ms must be > 0"),
+        (s.tpot_ms > 0, "slo.tpot_ms must be > 0"),
+        (0 < s.attainment <= 1, "slo.attainment must be in (0, 1]"),
+        (w.prompt_tokens >= 1, "workload.prompt_tokens must be >= 1"),
+        (w.output_tokens >= 1, "workload.output_tokens must be >= 1"),
+        (
+            w.target_qps is None or w.target_qps > 0,
+            "workload.target_qps must be > 0 when set",
+        ),
+        (0 < o.gpu_mem_util <= 1, "options.gpu_mem_util must be in (0, 1]"),
+        (0 < o.kv_watermark <= 1, "options.kv_watermark must be in (0, 1]"),
+        (
+            0 < o.decode_efficiency <= 1,
+            "options.decode_efficiency must be in (0, 1]",
+        ),
+        (
+            0 < o.prefill_efficiency <= 1,
+            "options.prefill_efficiency must be in (0, 1]",
+        ),
+        (o.queue_factor >= 0, "options.queue_factor must be >= 0"),
+        (o.max_num_seqs >= 1, "options.max_num_seqs must be >= 1"),
+        (o.overhead_gb >= 0, "options.overhead_gb must be >= 0"),
+        (
+            o.cost_basis in COST_BASES,
+            f"options.cost_basis must be one of {list(COST_BASES)}",
+        ),
+    ]
+    for ok, message in checks:
+        if not ok:
+            raise ConfigError(message)

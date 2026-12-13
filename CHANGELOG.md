@@ -2,6 +2,44 @@
 
 All notable changes to this project are documented here.
 
+## [0.2.0] - 2026-12-13
+
+Correctness release. Four numbers that were previously wrong are now right, and
+every formula is traceable to a public source.
+
+### Fixed
+
+- **FP8 models now use the FP8 compute roof.** The estimator reused the dense
+  BF16 peak for FP8 models, doubling estimated TTFT on Hopper/Blackwell. Parts
+  without an FP8 pipe (A100, RTX 4090) keep the BF16 rate and say so in a note.
+- **Cost is charged to the GPUs in use, not the whole node.** `cost_basis: tp`
+  (default) bills `tp` GPUs; `cost_basis: count` keeps the old node-based view.
+  Previously a TP=2 shard on an 8-GPU node was priced like 8 GPUs, which made a
+  TP sweep meaningless.
+- **Goodput is zero when the SLO is infeasible.** Per the DistServe/AIPerf
+  definition, goodput counts only SLO-compliant requests; the old code reported
+  throughput at concurrency 1 and a $/M-token figure for work nobody accepts.
+- **Bootstrap CI is computed on p95, not the mean.** The verdict compares p95,
+  so the interval is now built from p95 deltas (1,000 resamples).
+- **Prefill includes the attention term** (`4 · L · n² · H`), so long prompts no
+  longer scale linearly in the estimate.
+
+### Added
+
+- `validate_plan`: 23 field-level checks with the offending field in the message.
+- `docs/REFERENCES.md` — source, assumption and failure mode for every formula
+  and constant.
+- `docs/ARCHITECTURE.md` — module contracts, flows, invariants, extension points.
+- `docs/LANDSCAPE.md` — competitor table, the remaining gap, shutdown conditions.
+- MLA (DeepSeek-style) models are refused explicitly instead of producing a KV
+  number that is off by an order of magnitude.
+- Example benchmarks now carry 300 raw samples each, enough for a stable p95 CI.
+
+### Changed
+
+- `Estimate` exposes `billed_gpus`; cost fields are `null` when undefined.
+- Reports print the cost basis and the number of GPUs billed.
+
 ## [0.1.0] - 2026-12-13
 
 First usable cut: the planner and the gate.

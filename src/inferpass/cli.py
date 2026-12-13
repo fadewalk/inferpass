@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -25,7 +26,7 @@ from .catalog import MODELS, list_gpus, list_models
 from .estimator import estimate, sweep
 from .gate import compare
 from .report import render_gate, render_plan, render_sweep
-from .schema import ConfigError, plan_from_dict
+from .schema import ConfigError, plan_from_dict, validate_plan
 
 
 def _die(message: str) -> "None":
@@ -46,6 +47,14 @@ def _load_plan(path: str) -> Dict[str, Any]:
     return raw
 
 
+def _apply_cost_basis(plan, value: Optional[str]):
+    """CLI flag wins over the plan file, then re-validate."""
+    if value:
+        plan.options = replace(plan.options, cost_basis=value)
+        validate_plan(plan)
+    return plan
+
+
 def _emit(markdown: str, output: Optional[str], payload: Dict[str, Any], as_json: bool) -> None:
     text = json.dumps(payload, indent=2, ensure_ascii=False) if as_json else markdown
     if output:
@@ -59,7 +68,7 @@ def _emit(markdown: str, output: Optional[str], payload: Dict[str, Any], as_json
 def cmd_plan(args: argparse.Namespace) -> int:
     raw = _load_plan(args.file)
     try:
-        plan = plan_from_dict(raw, source=args.file)
+        plan = _apply_cost_basis(plan_from_dict(raw, source=args.file), args.cost_basis)
         est = estimate(plan)
     except (ConfigError, ValueError) as exc:
         _die(str(exc))
@@ -70,7 +79,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_sweep(args: argparse.Namespace) -> int:
     raw = _load_plan(args.file)
     try:
-        plan = plan_from_dict(raw, source=args.file)
+        plan = _apply_cost_basis(plan_from_dict(raw, source=args.file), args.cost_basis)
         results = sweep(plan)
     except (ConfigError, ValueError) as exc:
         _die(str(exc))
@@ -171,12 +180,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_plan.add_argument("-f", "--file", required=True, help="plan YAML")
     p_plan.add_argument("-o", "--output", help="write Markdown report to this path")
     p_plan.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    p_plan.add_argument(
+        "--cost-basis",
+        choices=["tp", "count"],
+        default=None,
+        help="charge only the GPUs in use (tp) or the whole node (count)",
+    )
     p_plan.set_defaults(func=cmd_plan)
 
     p_sweep = sub.add_parser("sweep", help="compare precision and TP combinations")
     p_sweep.add_argument("-f", "--file", required=True, help="plan YAML")
     p_sweep.add_argument("-o", "--output", help="write Markdown report to this path")
     p_sweep.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    p_sweep.add_argument(
+        "--cost-basis",
+        choices=["tp", "count"],
+        default=None,
+        help="charge only the GPUs in use (tp) or the whole node (count)",
+    )
     p_sweep.set_defaults(func=cmd_sweep)
 
     p_gate = sub.add_parser("gate", help="compare a candidate benchmark against a baseline")
