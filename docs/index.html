@@ -40,20 +40,31 @@
     background: rgba(7, 10, 15, .78);
     border-bottom: 1px solid var(--border);
   }
-  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 16px; }
   .logo { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -.01em; text-decoration: none; }
   .logo-mark {
     width: 26px; height: 26px; border-radius: 7px;
     background: linear-gradient(140deg, var(--accent), #22d3ee);
     display: grid; place-items: center; color: #052e16; font-size: 15px; font-weight: 800;
   }
-  .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; }
+  .nav-links { display: flex; align-items: center; gap: 20px; font-size: 14px; }
   .nav-links a { color: var(--muted); text-decoration: none; }
   .nav-links a:hover { color: var(--text); }
   .nav-cta {
     border: 1px solid var(--border); border-radius: 8px; padding: 7px 13px;
     color: var(--text) !important; background: var(--panel);
   }
+  .lang-switch {
+    display: inline-flex; border: 1px solid var(--border); border-radius: 8px;
+    overflow: hidden; background: var(--panel);
+  }
+  .lang-switch button {
+    border: 0; background: transparent; color: var(--muted);
+    font: inherit; font-size: 12.5px; padding: 6px 10px; cursor: pointer; line-height: 1;
+  }
+  .lang-switch button + button { border-left: 1px solid var(--border); }
+  .lang-switch button:hover { color: var(--text); }
+  .lang-switch button.active { background: var(--accent); color: #05230f; font-weight: 600; }
 
   .hero { padding: 88px 0 18px; position: relative; overflow: hidden; }
   .hero::before {
@@ -76,7 +87,8 @@
     background: linear-gradient(100deg, var(--accent), #22d3ee 60%, #a78bfa);
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .lede { max-width: 660px; color: var(--muted); font-size: 18px; margin: 0 0 30px; }
+  html[lang="zh-CN"] h1 { font-size: clamp(34px, 5.2vw, 58px); letter-spacing: -.005em; line-height: 1.16; }
+  .lede { max-width: 690px; color: var(--muted); font-size: 18px; margin: 0 0 30px; }
   .lede strong { color: var(--text); font-weight: 600; }
 
   .install {
@@ -145,6 +157,7 @@
   tr:last-child td { border-bottom: 0; }
   td:first-child { color: var(--muted); white-space: nowrap; }
   td strong { font-weight: 600; }
+  td code { font-family: var(--mono); font-size: 12.5px; color: #cbd5e1; }
 
   .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: stretch; }
   .step {
@@ -173,6 +186,7 @@
     .step:nth-child(2)::after { display: none; }
     .quick { grid-template-columns: 1fr; }
     .nav-links a:not(.nav-cta) { display: none; }
+    .nav-links { gap: 10px; }
     .hero { padding-top: 64px; }
     pre { font-size: 12px; padding: 16px 16px; }
     .section-head { flex-direction: column; gap: 4px; }
@@ -185,10 +199,13 @@
   <div class="wrap nav-inner">
     <a class="logo" href="#top"><span class="logo-mark">i</span> inferpass</a>
     <nav class="nav-links">
-      <a href="#how">How it works</a>
-      <a href="#why">Why not a dashboard</a>
-      <a href="#start">Quick start</a>
-      <a href="https://github.com/fadewalk/inferpass/blob/main/README.zh-CN.md">中文</a>
+      <a href="#how" data-i18n="nav_how">How it works</a>
+      <a href="#why" data-i18n="nav_why">Why not a dashboard</a>
+      <a href="#start" data-i18n="nav_start">Quick start</a>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang-btn="en">EN</button>
+        <button type="button" data-lang-btn="zh">中文</button>
+      </div>
       <a class="nav-cta" href="https://github.com/fadewalk/inferpass">GitHub ↗</a>
     </nav>
   </div>
@@ -197,27 +214,27 @@
 <main id="top">
   <div class="wrap">
     <section class="hero">
-      <span class="badge"><span class="dot"></span> open source · MIT · Python 3.10+</span>
-      <h1>Ship inference changes<br><span class="grad">with evidence.</span></h1>
-      <p class="lede">
+      <span class="badge"><span class="dot"></span><span data-i18n="badge">open source · MIT · Python 3.10+</span></span>
+      <h1 data-i18n-html="h1">Ship inference changes<br><span class="grad">with evidence.</span></h1>
+      <p class="lede" data-i18n-html="lede">
         <strong>inferpass</strong> is the release gate for LLM inference. Estimate goodput,
         headroom and <strong>$/M tokens</strong> before you deploy — then block the rollout
         when a change makes any of them worse.
       </p>
       <div class="install">
         <code><span class="prompt">$</span>pip install -e ".[dev]"</code>
-        <button id="copy" data-copy='pip install -e ".[dev]"'>copy</button>
+        <button id="copy" data-copy='pip install -e ".[dev]"' data-i18n="copy">copy</button>
       </div>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/fadewalk/inferpass">View on GitHub</a>
-        <a class="btn" href="https://github.com/fadewalk/inferpass/blob/main/docs/CONFIGURATION.md">Configuration reference</a>
+        <a class="btn primary" href="https://github.com/fadewalk/inferpass" data-i18n="cta_github">View on GitHub</a>
+        <a class="btn" href="https://github.com/fadewalk/inferpass/blob/main/docs/CONFIGURATION.md" data-i18n="cta_config">Configuration reference</a>
       </div>
     </section>
 
     <section id="how">
       <div class="section-head">
-        <h2>Two questions, one exit code</h2>
-        <p>Reads the benchmarks you already run</p>
+        <h2 data-i18n="s1_title">Two questions, one exit code</h2>
+        <p data-i18n="s1_sub">Reads the benchmarks you already run</p>
       </div>
       <div class="terminal">
         <div class="term-bar"><i></i><i></i><i></i><span>inferpass gate — example output</span></div>
@@ -237,23 +254,23 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
     <section>
       <div class="grid">
         <div class="card">
-          <div class="num">01 / plan</div>
-          <h3>Capacity before you buy</h3>
-          <p>Give it a model, a GPU, an SLO and a traffic shape. Get KV capacity, TTFT, TPOT,
+          <div class="num" data-i18n="c1_k">01 / plan</div>
+          <h3 data-i18n="c1_t">Capacity before you buy</h3>
+          <p data-i18n-html="c1_d">Give it a model, a GPU, an SLO and a traffic shape. Get KV capacity, TTFT, TPOT,
              goodput and unit cost — plus the binding constraint: <code>kv_memory</code> or
              <code>tpot_slo</code> or <code>max_num_seqs_cap</code>.</p>
         </div>
         <div class="card">
-          <div class="num">02 / gate</div>
-          <h3>Go / No-Go in CI</h3>
-          <p>Direction-aware thresholds and bootstrap confidence intervals. A 34% regression
+          <div class="num" data-i18n="c2_k">02 / gate</div>
+          <h3 data-i18n="c2_t">Go / No-Go in CI</h3>
+          <p data-i18n-html="c2_d">Direction-aware thresholds and bootstrap confidence intervals. A 34% regression
              with a positive interval blocks; a 12% wobble on noisy samples only warns.
              Exit <code>0</code> or <code>1</code>.</p>
         </div>
         <div class="card">
-          <div class="num">03 / baseline</div>
-          <h3>History that means something</h3>
-          <p>Every accepted release becomes the reference for the next one. SQLite, no server,
+          <div class="num" data-i18n="c3_k">03 / baseline</div>
+          <h3 data-i18n="c3_t">History that means something</h3>
+          <p data-i18n="c3_d">Every accepted release becomes the reference for the next one. SQLite, no server,
              works on an air-gapped runner. The history is the moat, not the tool.</p>
         </div>
       </div>
@@ -261,17 +278,39 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
 
     <section id="why">
       <div class="section-head">
-        <h2>Why not another dashboard</h2>
-        <p>The decision layer is the empty one</p>
+        <h2 data-i18n="s3_title">Why not another dashboard</h2>
+        <p data-i18n="s3_sub">The decision layer is the empty one</p>
       </div>
       <div class="table">
         <table>
-          <thead><tr><th>Layer</th><th>What exists</th><th>What inferpass adds</th></tr></thead>
+          <thead>
+            <tr>
+              <th data-i18n="th_layer">Layer</th>
+              <th data-i18n="th_exists">What exists</th>
+              <th data-i18n="th_adds">What inferpass adds</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr><td>Telemetry</td><td>DCGM, vLLM <code>/metrics</code>, Prometheus</td><td>Nothing. It consumes the same signals.</td></tr>
-            <tr><td>Load</td><td>vLLM bench, GuideLLM, AIPerf</td><td>Nothing. It judges their output instead of generating load.</td></tr>
-            <tr><td>Cost</td><td>OpenCost + llm-d allocation</td><td><strong>Unit economics at an SLO</strong>: $/M output tokens for one configuration.</td></tr>
-            <tr><td>Decision</td><td>—</td><td><strong>Go / No-Go with a baseline, a confidence interval and an exit code.</strong></td></tr>
+            <tr>
+              <td data-i18n="r1_c1">Telemetry</td>
+              <td data-i18n-html="r1_c2">DCGM, vLLM <code>/metrics</code>, Prometheus</td>
+              <td data-i18n="r1_c3">Nothing. It consumes the same signals.</td>
+            </tr>
+            <tr>
+              <td data-i18n="r2_c1">Load</td>
+              <td data-i18n="r2_c2">vLLM bench, GuideLLM, AIPerf</td>
+              <td data-i18n="r2_c3">Nothing. It judges their output instead of generating load.</td>
+            </tr>
+            <tr>
+              <td data-i18n="r3_c1">Cost</td>
+              <td data-i18n="r3_c2">OpenCost + llm-d allocation</td>
+              <td data-i18n-html="r3_c3"><strong>Unit economics at an SLO</strong>: $/M output tokens for one configuration.</td>
+            </tr>
+            <tr>
+              <td data-i18n="r4_c1">Decision</td>
+              <td data-i18n="r4_c2">—</td>
+              <td data-i18n-html="r4_c3"><strong>Go / No-Go with a baseline, a confidence interval and an exit code.</strong></td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -279,21 +318,37 @@ output throughput (tok/s) <span class="val">8,207.00</span>    <span class="val"
 
     <section>
       <div class="section-head">
-        <h2>One loop, three commands</h2>
-        <p>No agent, no sidecar, no cluster required for the first step</p>
+        <h2 data-i18n="s4_title">One loop, three commands</h2>
+        <p data-i18n="s4_sub">No agent, no sidecar, no cluster required for the first step</p>
       </div>
       <div class="flow">
-        <div class="step"><div class="k">Input</div><div class="v">plan.yaml</div><div class="d">model · GPU · SLO · traffic</div></div>
-        <div class="step"><div class="k">Measure</div><div class="v">benchmark JSON</div><div class="d">vLLM bench / GuideLLM / AIPerf</div></div>
-        <div class="step"><div class="k">Judge</div><div class="v">PASS / WARN / FAIL</div><div class="d">direction-aware + bootstrap CI</div></div>
-        <div class="step"><div class="k">Act</div><div class="v">exit 0 / 1</div><div class="d">block, or accept and re-baseline</div></div>
+        <div class="step">
+          <div class="k" data-i18n="f1_k">Input</div>
+          <div class="v">plan.yaml</div>
+          <div class="d" data-i18n="f1_d">model · GPU · SLO · traffic</div>
+        </div>
+        <div class="step">
+          <div class="k" data-i18n="f2_k">Measure</div>
+          <div class="v">benchmark JSON</div>
+          <div class="d">vLLM bench / GuideLLM / AIPerf</div>
+        </div>
+        <div class="step">
+          <div class="k" data-i18n="f3_k">Judge</div>
+          <div class="v">PASS / WARN / FAIL</div>
+          <div class="d" data-i18n="f3_d">direction-aware + bootstrap CI</div>
+        </div>
+        <div class="step">
+          <div class="k" data-i18n="f4_k">Act</div>
+          <div class="v">exit 0 / 1</div>
+          <div class="d" data-i18n="f4_d">block, or accept and re-baseline</div>
+        </div>
       </div>
     </section>
 
     <section id="start">
       <div class="section-head">
-        <h2>Quick start</h2>
-        <p>From zero to a decision in about five minutes</p>
+        <h2 data-i18n="s5_title">Quick start</h2>
+        <p data-i18n="s5_sub">From zero to a decision in about five minutes</p>
       </div>
       <div class="quick">
         <div class="terminal">
@@ -329,28 +384,176 @@ saved baseline #1
 
 <footer>
   <div class="wrap">
-    <div>inferpass · MIT · built for people who get paged when inference regresses</div>
+    <div data-i18n="footer_left">inferpass · MIT · built for people who get paged when inference regresses</div>
     <div>
       <a href="https://github.com/fadewalk/inferpass">GitHub</a> ·
-      <a href="https://github.com/fadewalk/inferpass/blob/main/docs/DESIGN.md">Design</a> ·
-      <a href="https://github.com/fadewalk/inferpass/blob/main/README.zh-CN.md">中文</a>
+      <a href="https://github.com/fadewalk/inferpass/blob/main/docs/DESIGN.md" data-i18n="footer_design">Design</a> ·
+      <a href="https://github.com/fadewalk/inferpass/blob/main/README.zh-CN.md" data-i18n="footer_zh">中文 README</a>
     </div>
   </div>
 </footer>
 
 <script>
-  const btn = document.getElementById('copy');
-  if (btn) {
-    btn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.copy);
-        btn.textContent = 'copied';
-      } catch (e) {
-        btn.textContent = 'select manually';
-      }
-      setTimeout(() => { btn.textContent = 'copy'; }, 1600);
-    });
+const I18N = {
+  en: {
+    title: "inferpass — the release gate for LLM inference",
+    nav_how: "How it works",
+    nav_why: "Why not a dashboard",
+    nav_start: "Quick start",
+    badge: "open source · MIT · Python 3.10+",
+    h1: 'Ship inference changes<br><span class="grad">with evidence.</span>',
+    lede: "<strong>inferpass</strong> is the release gate for LLM inference. Estimate goodput, headroom and <strong>$/M tokens</strong> before you deploy — then block the rollout when a change makes any of them worse.",
+    copy: "copy",
+    copied: "copied",
+    cta_github: "View on GitHub",
+    cta_config: "Configuration reference",
+    s1_title: "Two questions, one exit code",
+    s1_sub: "Reads the benchmarks you already run",
+    c1_k: "01 / plan",
+    c1_t: "Capacity before you buy",
+    c1_d: "Give it a model, a GPU, an SLO and a traffic shape. Get KV capacity, TTFT, TPOT, goodput and unit cost — plus the binding constraint: <code>kv_memory</code> or <code>tpot_slo</code> or <code>max_num_seqs_cap</code>.",
+    c2_k: "02 / gate",
+    c2_t: "Go / No-Go in CI",
+    c2_d: "Direction-aware thresholds and bootstrap confidence intervals. A 34% regression with a positive interval blocks; a 12% wobble on noisy samples only warns. Exit <code>0</code> or <code>1</code>.",
+    c3_k: "03 / baseline",
+    c3_t: "History that means something",
+    c3_d: "Every accepted release becomes the reference for the next one. SQLite, no server, works on an air-gapped runner. The history is the moat, not the tool.",
+    s3_title: "Why not another dashboard",
+    s3_sub: "The decision layer is the empty one",
+    th_layer: "Layer",
+    th_exists: "What exists",
+    th_adds: "What inferpass adds",
+    r1_c1: "Telemetry",
+    r1_c2: 'DCGM, vLLM <code>/metrics</code>, Prometheus',
+    r1_c3: "Nothing. It consumes the same signals.",
+    r2_c1: "Load",
+    r2_c2: "vLLM bench, GuideLLM, AIPerf",
+    r2_c3: "Nothing. It judges their output instead of generating load.",
+    r3_c1: "Cost",
+    r3_c2: "OpenCost + llm-d allocation",
+    r3_c3: "<strong>Unit economics at an SLO</strong>: $/M output tokens for one configuration.",
+    r4_c1: "Decision",
+    r4_c2: "—",
+    r4_c3: "<strong>Go / No-Go with a baseline, a confidence interval and an exit code.</strong>",
+    s4_title: "One loop, three commands",
+    s4_sub: "No agent, no sidecar, no cluster required for the first step",
+    f1_k: "Input",
+    f1_d: "model · GPU · SLO · traffic",
+    f2_k: "Measure",
+    f3_k: "Judge",
+    f3_d: "direction-aware + bootstrap CI",
+    f4_k: "Act",
+    f4_d: "block, or accept and re-baseline",
+    s5_title: "Quick start",
+    s5_sub: "From zero to a decision in about five minutes",
+    footer_left: "inferpass · MIT · built for people who get paged when inference regresses",
+    footer_design: "Design",
+    footer_zh: "中文 README"
+  },
+  zh: {
+    title: "inferpass — LLM 推理的发布门禁",
+    nav_how: "工作原理",
+    nav_why: "为什么不是看板",
+    nav_start: "快速上手",
+    badge: "开源 · MIT · Python 3.10+",
+    h1: '让每次推理变更<br><span class="grad">都有据可依。</span>',
+    lede: "<strong>inferpass</strong> 是 LLM 推理的发布门禁。上线前算出 goodput、容量余量和 <strong>每百万 token 成本</strong>；变更让其中任何一项变差时，直接卡住发布。",
+    copy: "复制",
+    copied: "已复制",
+    cta_github: "在 GitHub 上查看",
+    cta_config: "配置参考",
+    s1_title: "两个问题，一个退出码",
+    s1_sub: "读的是你已经在跑的压测结果",
+    c1_k: "01 / 规划",
+    c1_t: "买卡之前，先把容量算清",
+    c1_d: "给一个模型、一张 GPU、一个 SLO 和一种流量形状，得到 KV 容量、TTFT、TPOT、goodput 和单位成本——以及真正的约束条件：<code>kv_memory</code>、<code>tpot_slo</code> 还是 <code>max_num_seqs_cap</code>。",
+    c2_k: "02 / 门禁",
+    c2_t: "CI 里的放行判定",
+    c2_d: "方向感知的阈值，加 bootstrap 置信区间。退化 34% 且区间为正，直接拦；噪声样本上抖 12%，只警告。退出码 <code>0</code> 或 <code>1</code>。",
+    c3_k: "03 / 基线",
+    c3_t: "一份真正有意义的历史",
+    c3_d: "每次被接受的发布，都是下一次的参照。SQLite 存储，不要服务端，离线 runner 上也能跑。护城河是这份历史，不是工具本身。",
+    s3_title: "为什么不是又一个看板",
+    s3_sub: "空着的恰恰是决策层",
+    th_layer: "层",
+    th_exists: "已经有的",
+    th_adds: "inferpass 补的",
+    r1_c1: "遥测",
+    r1_c2: 'DCGM、vLLM <code>/metrics</code>、Prometheus',
+    r1_c3: "不做什么。它消费的是同一批信号。",
+    r2_c1: "压测",
+    r2_c2: "vLLM bench、GuideLLM、AIPerf",
+    r2_c3: "不做什么。它评判它们的输出，而不是自己造负载。",
+    r3_c1: "成本",
+    r3_c2: "OpenCost + llm-d 分摊",
+    r3_c3: "<strong>SLO 之下的单位经济性</strong>：一套配置的每百万输出 token 成本。",
+    r4_c1: "决策",
+    r4_c2: "—",
+    r4_c3: "<strong>带基线、置信区间和退出码的放行判定。</strong>",
+    s4_title: "一个循环，三条命令",
+    s4_sub: "第一步不需要 agent、sidecar，也不需要集群",
+    f1_k: "输入",
+    f1_d: "模型 · GPU · SLO · 流量",
+    f2_k: "测量",
+    f3_k: "判定",
+    f3_d: "方向感知 + bootstrap 置信区间",
+    f4_k: "行动",
+    f4_d: "拦住，或者接受并重建基线",
+    s5_title: "快速开始",
+    s5_sub: "从零到一次判定，大约五分钟",
+    footer_left: "inferpass · MIT · 写给那些因为推理退化被叫醒的人",
+    footer_design: "设计文档",
+    footer_zh: "中文 README"
   }
+};
+
+const state = { lang: "en" };
+
+function applyLang(lang) {
+  const dict = I18N[lang] || I18N.en;
+  state.lang = lang;
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = dict.title;
+
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const v = dict[el.dataset.i18n];
+    if (v !== undefined) el.textContent = v;
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => {
+    const v = dict[el.dataset.i18nHtml];
+    if (v !== undefined) el.innerHTML = v;
+  });
+  document.querySelectorAll("[data-lang-btn]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.langBtn === lang);
+  });
+
+  const copyBtn = document.getElementById("copy");
+  if (copyBtn) copyBtn.textContent = dict.copy;
+  try { localStorage.setItem("inferpass-lang", lang); } catch (e) {}
+}
+
+document.querySelectorAll("[data-lang-btn]").forEach(btn => {
+  btn.addEventListener("click", () => applyLang(btn.dataset.langBtn));
+});
+
+const copyBtn = document.getElementById("copy");
+if (copyBtn) {
+  copyBtn.addEventListener("click", async () => {
+    const dict = I18N[state.lang];
+    try {
+      await navigator.clipboard.writeText(copyBtn.dataset.copy);
+      copyBtn.textContent = dict.copied;
+    } catch (e) {
+      copyBtn.textContent = "—";
+    }
+    setTimeout(() => { copyBtn.textContent = dict.copy; }, 1600);
+  });
+}
+
+let saved = null;
+try { saved = localStorage.getItem("inferpass-lang"); } catch (e) {}
+const browserZh = (navigator.language || "").toLowerCase().startsWith("zh");
+applyLang(saved || (browserZh ? "zh" : "en"));
 </script>
 </body>
 </html>
