@@ -7,6 +7,7 @@
     inferpass baseline list
     inferpass trend  --name qwen3-h100  # slow drift across stored runs
     inferpass observe --metrics snap.txt --expect plan.yaml
+    inferpass headroom -f plan.yaml --metrics snap.txt
     inferpass catalog gpus
 """
 
@@ -27,13 +28,23 @@ from .bench import BenchResult, parse as parse_bench
 from .catalog import MODELS, list_gpus, list_models
 from .estimator import estimate, sweep
 from .gate import compare
+from .headroom import compute as compute_headroom
+from .headroom import exit_code as headroom_exit
+from .headroom import saturation_eta
 from .observe import (
     compare as compare_observation,
     load_expectation,
     observe as measure,
     read as read_metrics,
 )
-from .report import render_gate, render_observe, render_plan, render_sweep, render_trend
+from .report import (
+    render_gate,
+    render_headroom,
+    render_observe,
+    render_plan,
+    render_sweep,
+    render_trend,
+)
 from .schema import ConfigError, plan_from_dict, validate_plan
 from .trend import analyze, summarize
 
@@ -162,6 +173,39 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         return 0
     _die(f"unknown baseline action: {args.action}")
     return 2
+
+
+def cmd_headroom(args: argparse.Namespace) -> int:
+    raw = _load_plan(args.file)
+    try:
+        plan = _apply_cost_basis(plan_from_dict(raw, source=args.file), args.cost_basis)
+        estimate_result = estimate(plan)
+    except (ConfigError, ValueError) as exc:
+        _die(str(exc))
+
+    samples = None
+    if args.metrics:
+        try:
+            samples = read_metrics(args.metrics)
+        except FileNotFoundError:
+            _die(f"metrics file not found: {args.metrics}")
+
+    result = compute_headroom(
+        plan,
+        estimate_result,
+        samples,
+        source_metrics=args.metrics,
+        tight_below_pct=args.tight_below,
+    )
+    eta = saturation_eta(result, args.growth_pct_per_hour) if args.growth_pct_per_hour else None
+
+    payload = result.to_dict()
+    payload["slo"] = {"ttft_ms": plan.slo.ttft_ms, "tpot_ms": plan.slo.tpot_ms}
+    payload["binding_constraint"] = estimate_result.bottleneck
+    if eta is not None:
+        payload["eta_hours"] = round(eta, 2)
+    _emit(render_headroom(result, plan, estimate_result, eta), args.output, payload, args.json)
+    return headroom_exit(result, fail_on_tight=args.fail_on_tight)
 
 
 def cmd_observe(args: argparse.Namespace) -> int:
@@ -315,6 +359,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--db", default=baseline_store.DEFAULT_DB)
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=cmd_baseline)
+
+    p_head = sub.add_parser(
+        "headroom", help="how much room is left right now, from a live snapshot"
+    )
+    p_head.add_argument("-f", "--file", required=True, help="plan YAML")
+    p_head.add_argument(
+        "--metrics", help="Prometheus text snapshot; without it, plan capacity only"
+    )
+    p_head.add_argument(
+        "--tight-below",
+        type=float,
+        default=25.0,
+        help="headroom percent below which the verdict is TIGHT (default: 25)",
+    )
+    p_head.add_argument(
+        "--growth-pct-per-hour",
+        type=float,
+        help="KV growth per hour, to estimate time to the watermark",
+    )
+    p_head.add_argument(
+        "--fail-on-tight",
+        action="store_true",
+        help="exit 1 on TIGHT as well as SATURATED",
+    )
+    p_head.add_argument("--cost-basis", choices=("tp", "count"), help="override cost basis")
+    p_head.add_argument("-o", "--output", help="write Markdown report to this path")
+    p_head.add_argument("--json", action="store_true", help="emit JSON")
+    p_head.set_defaults(func=cmd_headroom)
 
     p_obs = sub.add_parser(
         "observe",

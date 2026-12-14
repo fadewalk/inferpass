@@ -6,6 +6,7 @@ from typing import Any, List
 
 from .estimator import Estimate
 from .gate import GateResult
+from .headroom import Headroom
 from .observe import ObserveResult
 from .schema import Plan
 from .trend import MetricTrend
@@ -447,4 +448,96 @@ def render_observe(result: ObserveResult) -> str:
 
     if obs.notes:
         lines += ["", "## Notes", ""] + [f"- {note}" for note in obs.notes]
+    return "\n".join(lines) + "\n"
+
+
+def render_headroom(
+    result: Headroom,
+    plan: Plan,
+    estimate_result,
+    eta_hours=None,
+) -> str:
+    slo = plan.slo
+    rows = [
+        [
+            "concurrent requests",
+            _f(result.max_concurrency, 0) + " (plan)",
+            _f(result.running, 0),
+            "-"
+            if result.slots is None
+            else f"{result.headroom_pct:+.1f}% ({result.slots:,.1f} slots)",
+        ],
+        [
+            "KV cache",
+            f"{result.watermark * 100:.0f}% watermark",
+            "-" if result.kv_usage is None else f"{result.kv_usage * 100:.0f}%",
+            "-"
+            if result.kv_usage is None
+            else f"{(result.watermark - result.kv_usage) * 100:+.1f} points",
+        ],
+        [
+            "queue",
+            "0 waiting",
+            "-" if result.waiting is None else f"{result.waiting:.0f} waiting",
+            "saturated" if (result.waiting or 0) > 0 else "-",
+        ],
+    ]
+
+    lines = [
+        f"# inferpass headroom — {result.verdict.upper()}",
+        "",
+        f"- plan: `{result.source_plan}`",
+        f"- metrics: `{result.source_metrics}`" if result.source_metrics else "- metrics: none",
+        f"- SLO: TTFT <= {slo.ttft_ms:.0f} ms, TPOT <= {slo.tpot_ms:.0f} ms",
+        f"- binding constraint: {estimate_result.bottleneck}",
+        "",
+        "## Where the room is",
+        "",
+        _table(["dimension", "capacity", "now", "headroom"], rows),
+    ]
+
+    if eta_hours is not None:
+        lines += [
+            "",
+            f"At the given KV growth rate the watermark is about **{eta_hours:.1f} h** away. "
+            "Linear growth is an assumption, not a forecast.",
+        ]
+
+    if result.verdict == "saturated":
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "The service is at the wall: KV is at the watermark, or requests are "
+            "already queueing. Latency follows within minutes. Add a replica, shed "
+            "load, or lower the concurrency cap before the p95 does it for you.",
+        ]
+    elif result.verdict == "tight":
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "The remaining concurrency is a small fraction of what is running. This "
+            "is the window where a rollout, a retry storm or a traffic bump turns "
+            "into an incident: the queue appears before the latency p95 moves.",
+        ]
+    elif result.verdict == "ok":
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "There is room at the current footprint. The number to watch is the KV "
+            "line, not the latency line — it moves first.",
+        ]
+    else:
+        lines += [
+            "",
+            "## What this means",
+            "",
+            "Not enough live signal to answer. Without a snapshot this is only the "
+            "plan's capacity; without KV or running counts the ratio is undefined.",
+        ]
+
+    if result.notes:
+        lines += ["", "## Notes", ""] + [f"- {note}" for note in result.notes]
     return "\n".join(lines) + "\n"

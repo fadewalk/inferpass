@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here.
 
+## [0.5.0] - 2026-12-13
+
+The live half: how much room is left before latency notices.
+
+### Added
+
+- **`inferpass headroom -f plan.yaml --metrics snapshot`** computes remaining
+  concurrency from the KV gauge: `running × (watermark − kv_usage) / kv_usage`,
+  with `ok` / `tight` / `saturated` / `unknown`. Two gauges, no history.
+- `--tight-below` sets the TIGHT band (default 25%), `--fail-on-tight` turns it
+  into an exit code, `--growth-pct-per-hour` estimates hours to the watermark,
+  `--json` for probes.
+- A non-zero waiting queue outranks the KV number: the queue forms before p95
+  breaks, and a queue with KV headroom is still saturation.
+- The estimate refuses to answer when the answer would be false: idle service,
+  missing KV gauge or missing plan capacity all return `unknown` with a reason.
+
+### Notes
+
+- A single-replica estimate. With several replicas, take the minimum headroom
+  across them rather than the average — routing is not balanced enough for an
+  average to be safe.
+
 ## [0.4.0] - 2026-12-13
 
 The other half of the gate: what the plan promised vs what the service did.

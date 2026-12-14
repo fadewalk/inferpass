@@ -376,6 +376,26 @@ $/1M output tokens <span class="val">0.12</span>    <span class="val">0.14</span
       </div>
     </section>
 
+    <section id="room">
+      <div class="section-head">
+        <h2 data-i18n="s4c_title">How much room is left</h2>
+        <p data-i18n-html="s4c_sub">A p95 tells you when it is already too late. <code>headroom</code> reads two gauges and answers before the queue forms.</p>
+      </div>
+      <div class="terminal">
+        <div class="term-bar"><i></i><i></i><i></i><span>inferpass headroom — live</span></div>
+<pre><span class="dim">$</span> inferpass headroom -f plan.yaml --metrics snap.txt
+
+<span class="warn"># inferpass headroom — TIGHT</span>
+
+<span class="dim">dimension            capacity       now        headroom</span>
+concurrent requests  199 (plan)     165        <span class="warn">+14.5% (23.9 slots)</span>
+KV cache             95% watermark  83%        <span class="dim">+12.0 points</span>
+queue                0 waiting      0 waiting  <span class="dim">-</span>
+
+<span class="dim">running × (watermark − kv_usage) / kv_usage — no history, no database</span></pre>
+      </div>
+    </section>
+
     <section id="start">
       <div class="section-head">
         <h2 data-i18n="s5_title">Quick start</h2>
@@ -480,6 +500,8 @@ const I18N = {
     f4_d: "block, or accept and re-baseline",
     f5_k: "Verify",
     f5_d: "plan vs live /metrics",
+    s4c_title: "How much room is left",
+    s4c_sub: "A p95 tells you when it is already too late. <code>headroom</code> reads two gauges and answers before the queue forms.",
     s4b_title: "The failure the gate cannot see",
     s4b_sub: "Six releases at +3% each: every one passes the gate, and the service ends up <strong>16% slower</strong>. <code>trend</code> reads the history in the baseline store instead of two files.",
     s5_title: "Quick start",
@@ -542,6 +564,8 @@ const I18N = {
     f4_d: "拦住，或者接受并重建基线",
     f5_k: "验证",
     f5_d: "plan 与线上 /metrics 对比",
+    s4c_title: "现在还剩多少余量",
+    s4c_sub: "延迟 p95 只告诉你已经晚了。<code>headroom</code> 读两个 gauge，在排队形成之前给出答案。",
     s4b_title: "门禁看不见的那种失败",
     s4b_sub: "六次发布，每次慢 3%：每一次都过闸，半年后服务慢了 <strong>16%</strong>。<code>trend</code> 读的是基线库里的历史，而不是两个文件。",
     s5_title: "快速开始",

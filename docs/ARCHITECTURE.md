@@ -35,6 +35,9 @@ inside a locked-down CI container, offline, with no daemon.
                                      │ Observation
                                      ▼
                               report.py → exit 0/1
+                                     ▲
+                                     │ Headroom (KV gauge + plan capacity)
+                                   headroom.py
 
   bench-*.json ───────▶ ┌──────────────────────────┐
   (vLLM, GuideLLM,      │  bench.py                │  normalize foreign
@@ -66,6 +69,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `estimator.py` | The model: memory, latency, constraints, goodput, cost, bottleneck | Read files, print, exit |
 | `metrics.py` | Prometheus text → samples; `histogram_quantile` and `ratio_below` | Know about vLLM, files, or verdicts |
 | `observe.py` | Live metrics + a plan → `Observation`, then `Check`s against what was promised | Read files itself (cli does), or re-implement engine internals |
+| `headroom.py` | "How much is left now": KV occupancy → remaining concurrency, verdict | Guess when the service is idle or the gauge is missing |
 | `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
 | `baseline.py` | Persisting `BenchResult` rows, reading the latest by name, reading a name's history | Interpret metrics |
 | `gate.py` | The verdict for two runs: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files, argparse or history |
@@ -74,7 +78,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
 
 Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
-bench, gate, baseline, trend, metrics, observe, report}`. `metrics` imports
+bench, gate, baseline, trend, metrics, observe, headroom, report}`. `metrics` imports
 nothing from the package, so it can be tested against raw text. `trend` imports `bench` only, so it can
 be tested with plain objects. `estimator` imports `schema` and `catalog`.
 Nothing imports `cli`.
@@ -176,6 +180,21 @@ because two one-dimensional histograms do not contain the correlation; and when
 a counter goes backwards the rate becomes `None` with a note, never a number
 averaged across a restart.
 
+### 3.6 `headroom`
+
+```
+plan + estimate              → max_concurrency, KV pool, watermark, bottleneck
+snapshot                     → kv_usage, running, waiting
+slots    = running × (watermark − kv_usage) / kv_usage
+verdict  = saturated  if waiting > 0 or kv_usage >= watermark
+         | tight      if headroom_pct < --tight-below
+         | ok         | unknown
+```
+
+`unknown` is a first-class answer here: no snapshot, no KV gauge, or an idle
+service all mean "the ratio carries no information", and the report says which.
+An idle service is the important one — 0/0 looks like infinite capacity.
+
 ## 4. Invariants
 
 These hold everywhere and are the things to check when changing code:
@@ -202,7 +221,9 @@ These hold everywhere and are the things to check when changing code:
 10. **`observe` reads the engine's own numbers.** It does not re-derive TTFT or
     TPOT from tokens: vLLM already records them, and a second definition would
     disagree at exactly the moments that matter.
-11. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
+11. **`headroom` never reports a number it cannot support.** Idle, missing gauge
+    or missing plan capacity all produce `unknown` with a reason, never `ok`.
+12. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
    Mixing them is the most common review comment.
 
 ## 5. Extension points

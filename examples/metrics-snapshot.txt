@@ -4,10 +4,10 @@
 
 # HELP vllm:num_requests_running Number of requests currently running.
 # TYPE vllm:num_requests_running gauge
-vllm:num_requests_running{model_name="Qwen/Qwen3-32B"} 12.0
+vllm:num_requests_running{model_name="Qwen/Qwen3-32B"} 165.0
 # HELP vllm:num_requests_waiting Number of requests waiting.
 # TYPE vllm:num_requests_waiting gauge
-vllm:num_requests_waiting{model_name="Qwen/Qwen3-32B"} 3.0
+vllm:num_requests_waiting{model_name="Qwen/Qwen3-32B"} 0.0
 # HELP vllm:kv_cache_usage_perc Fraction of used KV cache blocks.
 # TYPE vllm:kv_cache_usage_perc gauge
 vllm:kv_cache_usage_perc{model_name="Qwen/Qwen3-32B"} 0.83

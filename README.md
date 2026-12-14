@@ -165,6 +165,32 @@ reset between snapshots yields no rate instead of an averaged one.
 `--save --name <baseline>` writes the observation into the same store `gate` and
 `trend` read, so runtime data and release data share one history.
 
+## 5. Know how much room is left
+
+A latency p95 tells you when it is already too late. This tells you before:
+
+```bash
+inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
+```
+
+```text
+# inferpass headroom — TIGHT
+
+| dimension           | capacity      | now       | headroom            |
+| concurrent requests | 199 (plan)    | 165       | +14.5% (23.9 slots) |
+| KV cache            | 95% watermark | 83%       | +12.0 points        |
+| queue               | 0 waiting     | 0 waiting | -                   |
+```
+
+The formula is `running × (watermark − kv_usage) / kv_usage`: how many more
+requests of the current average shape fit before the watermark. Two gauges, no
+history, no database — which is why it can run as a probe or in a loop.
+
+It refuses to answer when answering would be a lie: an idle service, a missing
+KV gauge or a missing plan capacity all yield `unknown` with a reason, never
+`ok`. An idle engine is the dangerous case, because 0/0 looks like infinite
+capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
+
 ## What it is not
 
 - **Not a benchmark runner.** Use [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/), [GuideLLM](https://github.com/vllm-project/guidellm) or [AIPerf](https://github.com/ai-dynamo/aiperf). They generate load better than this tool ever will.
@@ -190,9 +216,10 @@ reset between snapshots yields no rate instead of an averaged one.
 - [x] `baseline` — local SQLite store
 - [x] `trend` — cumulative drift across stored baselines
 - [x] `observe` — predicted vs actual SLOs from a `/metrics` snapshot
+- [x] `headroom` — remaining concurrency from KV occupancy
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
 - [ ] GuideLLM and AIPerf native parsers (current parser is heuristic)
-- [ ] `headroom` — continuous "how much more traffic fits" exporter
+- [ ] `headroom` exporter — the same number as a Prometheus gauge, for HPA
 - [ ] GitHub Action with PR comment
 
 ## Contributing

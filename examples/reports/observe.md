@@ -26,7 +26,7 @@ Declared target: **99.0%**. Within the bounds above this observation **meets** i
 
 ## Service state
 
-- running 12, waiting 3, KV cache 83%
+- running 165, waiting 0, KV cache 83%
 
 ## What this means
 

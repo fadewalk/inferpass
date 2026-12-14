@@ -142,6 +142,27 @@ SLO 达成：TTFT ≤ 800 ms 99.58%，TPOT ≤ 50 ms 100.00%
 
 `--save --name <基线名>` 会把这次观测写进 `gate` 和 `trend` 读的同一个库，运行期数据和发布数据共用一段历史。
 
+## 五、知道现在还剩多少余量
+
+延迟 p95 告诉你已经晚了。这个提前告诉你：
+
+```bash
+inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
+```
+
+```text
+# inferpass headroom — TIGHT
+
+| 维度       | 容量          | 现在      | 余量                |
+| 并发请求   | 199（plan）   | 165       | +14.5%（23.9 个位子）|
+| KV cache   | 95% 水位      | 83%       | +12.0 个百分点       |
+| 排队       | 0             | 0         | -                   |
+```
+
+公式是 `running × (watermark − kv_usage) / kv_usage`：按当前平均形状，还能再塞多少个请求才到水位。只要两个 gauge，不要历史、不要数据库，所以它能做成探针或循环任务。
+
+该说不知道的时候它绝不给数：服务空闲、缺 KV 指标、缺 plan 容量，一律 `unknown` 并说明原因，不会回 `ok`。空闲是危险的那种情况——0/0 看起来像无限容量。`--fail-on-tight` 可以把 TIGHT 变成调度器能用的退出码。
+
 ## 它不是什么
 
 - **不是压测工具。** 压测请用 [vLLM bench](https://docs.vllm.ai/en/latest/benchmarking/cli/)、[GuideLLM](https://github.com/vllm-project/guidellm)、[AIPerf](https://github.com/ai-dynamo/aiperf)，它们造负载比这个工具强得多。
@@ -169,7 +190,8 @@ SLO 达成：TTFT ≤ 800 ms 99.58%，TPOT ≤ 50 ms 100.00%
 - [x] `observe` — 用 `/metrics` 快照核对当初的预测
 - [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] GuideLLM / AIPerf 原生解析器（当前是启发式）
-- [ ] `headroom` — 持续回答“还能接多少流量”的 exporter
+- [x] `headroom` — 从 KV 占用算出剩余并发
+- [ ] `headroom` exporter — 同一个数字做成 Prometheus gauge，供 HPA 使用
 - [ ] GitHub Action + PR 评论
 
 ## 文档

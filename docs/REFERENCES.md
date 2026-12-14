@@ -232,6 +232,37 @@ Fails when: `hourly_cost_usd` comes from the plan (list price), not the bill.
 Spot instances, reserved capacity and egress are not in it. This number answers
 "is this configuration economical", not "what did finance pay".
 
+### F13 — Live headroom from KV occupancy
+
+```
+footprint_per_request = kv_usage × kv_pool / running
+slots                 = running × (watermark − kv_usage) / kv_usage
+headroom_pct          = slots / running × 100
+```
+
+Algebraically the pool size cancels, which is why `headroom` needs only two
+gauges: `vllm:kv_cache_usage_perc` and `vllm:num_requests_running`. The estimate
+answers "how many more requests of the *current average shape* fit before the
+watermark".
+
+Why KV and not GPU utilisation: a decode-bound engine sits near 100% SM
+occupancy while still having KV room, so utilisation cannot tell you when the
+next request stops fitting. KV (and the waiting queue) move first; p95 moves
+last. That ordering is the entire reason this command exists.
+
+Fails when:
+
+- **The request mix changes.** The formula freezes the average footprint. A burst
+  of long prompts raises it, and the real slots are fewer than reported. Re-check
+  under the new mix rather than trusting an old number.
+- **The prefix cache hit rate moves.** `kv_usage` counts blocks held, including
+  cached prefixes; a cache flush frees memory without changing demand.
+- **More than one replica.** Each engine exposes its own gauges; sum `running`,
+  and take the **minimum** headroom across replicas, never the average. Routing
+  is not balanced enough for an average to be safe.
+- **Preemption is happening.** Swapped or preempted requests make occupancy
+  oscillate; the number is still directionally right but noisy.
+
 ## 3. Hardware constants
 
 All values are **dense** peaks. Vendor pages quote sparse numbers (usually 2×)
@@ -324,6 +355,10 @@ If a number matters to a purchase, it must come from a measurement, not from
   complete without preemption or error
 
 **Metrics and SLO verification**
+
+- [vLLM metrics: KV cache usage and scheduler state](https://docs.vllm.ai/en/stable/design/metrics/)
+  — the gauges F13 depends on, and the note that `num_requests_waiting` counts
+  requests the scheduler has not admitted
 
 - [vLLM production metrics](https://docs.vllm.ai/en/stable/design/metrics/) —
   every metric name `observe` reads, the TPOT definition, and the note that the
