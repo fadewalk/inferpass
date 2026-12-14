@@ -28,11 +28,14 @@
 ## 安装
 
 ```bash
-# 从源码安装（尚未发布到 PyPI）
+# 直接从 v0.5.0 release 装，一个 wheel，不需要编译
+pip install https://github.com/fadewalk/inferpass/releases/download/v0.5.0/inferpass-0.5.0-py3-none-any.whl
+
+# 或者从源码装，如果你还想要测试和示例
 pip install -e ".[dev]"
 ```
 
-需要 Python 3.10+。运行时只依赖 PyYAML。
+需要 Python 3.10+。运行时只依赖 PyYAML。不用编译任何东西，估算器、门禁和趋势分析都不需要 GPU。
 
 ## 一、买卡之前先算
 

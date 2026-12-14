@@ -38,11 +38,15 @@ It is a gate, not another dashboard, and not another load generator. It reads th
 ## Install
 
 ```bash
-# from a checkout (not on PyPI yet)
+# from the v0.5.0 release — one wheel, no build step
+pip install https://github.com/fadewalk/inferpass/releases/download/v0.5.0/inferpass-0.5.0-py3-none-any.whl
+
+# or from a checkout, if you want the tests and examples
 pip install -e ".[dev]"
 ```
 
-Python 3.10+. One runtime dependency: PyYAML.
+Python 3.10+. One runtime dependency: PyYAML. Nothing to compile, no GPU
+needed to run the estimator, the gate or the trend analysis.
 
 ## 1. Plan before you buy
 
