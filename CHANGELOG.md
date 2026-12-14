@@ -25,6 +25,16 @@ The live half: how much room is left before latency notices.
   across them rather than the average — routing is not balanced enough for an
   average to be safe.
 
+### Packaging
+
+- The package builds a wheel and an sdist (`python -m build`) and both pass
+  `twine check`; the CLI entry point works from a clean virtualenv with no
+  runtime dependency beyond `PyYAML`.
+- README links are absolute so the description renders correctly on the PyPI
+  page, where relative paths do not resolve.
+- `.inferpass/` (the default baseline store) is ignored by git. It holds runs
+  from your own machines and is not part of the source.
+
 ## [0.4.0] - 2026-12-13
 
 The other half of the gate: what the plan promised vs what the service did.

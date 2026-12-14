@@ -1,6 +1,6 @@
 # inferpass
 
-**English** | [简体中文](README.zh-CN.md) · [Website](https://fadewalk.github.io/inferpass/)
+**English** | [简体中文](https://github.com/fadewalk/inferpass/blob/main/README.zh-CN.md) · [Website](https://fadewalk.github.io/inferpass/)
 
 **The release gate for LLM inference.** The name is *inference + pass*: estimate goodput, headroom and $/M tokens before you deploy, then block the rollout when a change makes things worse.
 
@@ -27,13 +27,13 @@ It is a gate, not another dashboard, and not another load generator. It reads th
 
 | doc | what it covers |
 |---|---|
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | every plan field, defaults, calibration procedure, exit codes |
-| [docs/DESIGN.md](docs/DESIGN.md) | the formulas, the judgment rule, the error bars |
-| [docs/REFERENCES.md](docs/REFERENCES.md) | the source for **every** formula and constant, and when it fails |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | module contracts, data flow, invariants, extension points |
-| [docs/LANDSCAPE.md](docs/LANDSCAPE.md) | what already exists, what is actually left, when to stop |
-| [docs/PRODUCT.md](docs/PRODUCT.md) | users, product ladder, competitive position |
-| [CHANGELOG.md](CHANGELOG.md) | version history |
+| [docs/CONFIGURATION.md](https://github.com/fadewalk/inferpass/blob/main/docs/CONFIGURATION.md) | every plan field, defaults, calibration procedure, exit codes |
+| [docs/DESIGN.md](https://github.com/fadewalk/inferpass/blob/main/docs/DESIGN.md) | the formulas, the judgment rule, the error bars |
+| [docs/REFERENCES.md](https://github.com/fadewalk/inferpass/blob/main/docs/REFERENCES.md) | the source for **every** formula and constant, and when it fails |
+| [docs/ARCHITECTURE.md](https://github.com/fadewalk/inferpass/blob/main/docs/ARCHITECTURE.md) | module contracts, data flow, invariants, extension points |
+| [docs/LANDSCAPE.md](https://github.com/fadewalk/inferpass/blob/main/docs/LANDSCAPE.md) | what already exists, what is actually left, when to stop |
+| [docs/PRODUCT.md](https://github.com/fadewalk/inferpass/blob/main/docs/PRODUCT.md) | users, product ladder, competitive position |
+| [CHANGELOG.md](https://github.com/fadewalk/inferpass/blob/main/CHANGELOG.md) | version history |
 
 ## Install
 
@@ -67,7 +67,7 @@ hardware: { name: H100-SXM-80GB, count: 1, tp: 1 }
 
 Everything else — SLO, prompt/output shape, efficiency factors, price — has an explicit default you can override. `inferpass sweep -f plan.yaml` compares bf16/fp8 × TP 1/2/4/8 and sorts by cost per million tokens.
 
-The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. [docs/DESIGN.md](docs/DESIGN.md) explains the design, [docs/REFERENCES.md](docs/REFERENCES.md) traces every number to a datasheet or a paper, and [docs/LANDSCAPE.md](docs/LANDSCAPE.md) is honest about which of these calculations someone else already does better.
+The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. [docs/DESIGN.md](https://github.com/fadewalk/inferpass/blob/main/docs/DESIGN.md) explains the design, [docs/REFERENCES.md](https://github.com/fadewalk/inferpass/blob/main/docs/REFERENCES.md) traces every number to a datasheet or a paper, and [docs/LANDSCAPE.md](https://github.com/fadewalk/inferpass/blob/main/docs/LANDSCAPE.md) is honest about which of these calculations someone else already does better.
 
 ## 2. Gate the release
 
@@ -127,9 +127,9 @@ recovery breaks the run, so one bad release does not poison the history.
 
 This is the only feature that needs the store to have a *history* — which is why
 the store exists at all, and the one thing none of the tools in
-[docs/LANDSCAPE.md](docs/LANDSCAPE.md) do, because they only ever look at two runs.
+[docs/LANDSCAPE.md](https://github.com/fadewalk/inferpass/blob/main/docs/LANDSCAPE.md) do, because they only ever look at two runs.
 
-A reproducible example is in [examples/reports/trend.md](examples/reports/trend.md);
+A reproducible example is in [examples/reports/trend.md](https://github.com/fadewalk/inferpass/blob/main/examples/reports/trend.md);
 regenerate it with `./examples/trend-demo.sh` (no GPU, no network).
 
 ## 4. Verify the promise after deploy
@@ -226,8 +226,8 @@ capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
 
 Small on purpose. The most useful contribution is a **calibration report**: measured
 TTFT/TPOT/throughput on real hardware next to what `plan` predicted, so the default
-efficiency factors stop being guesses. See [CONTRIBUTING.md](CONTRIBUTING.md);
-security reports go through [SECURITY.md](SECURITY.md).
+efficiency factors stop being guesses. See [CONTRIBUTING.md](https://github.com/fadewalk/inferpass/blob/main/CONTRIBUTING.md);
+security reports go through [SECURITY.md](https://github.com/fadewalk/inferpass/blob/main/SECURITY.md).
 
 ## License
 
