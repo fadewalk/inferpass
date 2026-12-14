@@ -205,9 +205,9 @@ inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
 - [x] `baseline` — 本地 SQLite 基线库
 - [x] `trend` — 跨基线的累积漂移检测
 - [x] `observe` — 用 `/metrics` 快照核对当初的预测
-- [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
-- [ ] GuideLLM / AIPerf 原生解析器（当前是启发式）
 - [x] `headroom` — 从 KV 占用算出剩余并发
+- [x] vLLM / AIPerf / GuideLLM 各自的布局读取器，单位从文件读而不是假设
+- [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] `headroom` exporter — 同一个数字做成 Prometheus gauge，供 HPA 使用
 - [ ] GitHub Action + PR 评论
 

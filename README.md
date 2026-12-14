@@ -251,8 +251,9 @@ capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
 - [x] `trend` — cumulative drift across stored baselines
 - [x] `observe` — predicted vs actual SLOs from a `/metrics` snapshot
 - [x] `headroom` — remaining concurrency from KV occupancy
+- [x] Layout-specific readers for vLLM, AIPerf and GuideLLM, with units read
+      from the file instead of assumed
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
-- [ ] GuideLLM and AIPerf native parsers (current parser is heuristic)
 - [ ] `headroom` exporter — the same number as a Prometheus gauge, for HPA
 - [ ] GitHub Action with PR comment
 
