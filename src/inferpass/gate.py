@@ -252,9 +252,22 @@ def compare(
         verdict = "FAIL"
     elif any(c.severity == "warn" for c in checks):
         verdict = "WARN"
-    elif all(c.severity == "missing" for c in checks):
+    elif not checks or any(c.severity == "missing" for c in checks):
+        # A metric measured on one side only is evidence of nothing. Returning a
+        # clean PASS here would tell the reader that goodput held, when in fact
+        # nobody measured it — the same failure mode as a silently dropped check.
+        # `not checks` means nothing was comparable at all; it must not fall
+        # through to PASS either.
         verdict = "WARN"
-        reasons.append("no comparable metrics found in the supplied files")
+        missing = [c.label for c in checks if c.severity == "missing"]
+        if not missing or len(missing) == len(checks):
+            reasons.append("no comparable metrics found in the supplied files")
+        else:
+            reasons.append(
+                "not measured on both sides: "
+                + ", ".join(missing)
+                + " — an unmeasured metric is not a passing one"
+            )
     else:
         verdict = "PASS"
 

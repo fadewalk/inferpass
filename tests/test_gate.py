@@ -59,3 +59,18 @@ def test_missing_metric_is_not_a_false_pass(tmp_path):
     base = parse(str(path))
     result = compare(base, base)
     assert result.verdict in {"WARN", "FAIL"}
+
+
+def test_one_sided_metric_is_not_a_pass():
+    # GuideLLM computes goodput only when latency objectives are configured, so a
+    # comparison can legitimately have it on one side only. That is not a pass.
+    base = parse(os.path.join(EXAMPLES, "bench-guidellm.json"))
+    cand = parse(os.path.join(EXAMPLES, "bench-guidellm.json"))
+    cand.extra.pop("request_goodput")
+    result = compare(base, cand)
+    assert result.verdict == "WARN"
+    assert result.exit_code == 0
+    goodput = next(c for c in result.checks if c.metric == "request_goodput")
+    assert goodput.severity == "missing"
+    assert any("not measured on both sides" in r for r in result.reasons)
+

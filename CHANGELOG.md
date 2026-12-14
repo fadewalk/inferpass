@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.2] - 2026-12-14
+
+A metric measured on one side only is not a pass.
+
+### Fixed
+
+- `gate` returned `PASS` with exit `0` when one side was missing a metric the
+  other side reported. The row said `MISSING` while the headline said `PASS`.
+  `request_goodput` is the realistic case: GuideLLM only computes it when
+  latency objectives are configured, so a comparison against an SLO-less run
+  had nobody measuring goodput and was reported as a clean pass. This is the
+  same failure mode as a silently dropped check, one layer above the parser.
+  Any missing row now caps the verdict at `WARN`.
+- An empty check set (both files unreadable as benchmarks) could fall through
+  to `PASS` depending on how the guard was written; it is now explicit.
+
+### Notes
+
+- Exit code stays `0` for this case. Unmeasured is not the same as failed, and
+  blocking a release over a metric nobody ran teaches people to ignore the gate.
+  `WARN` carries the doubt, and the reason line names the metric.
+
 ## [0.6.1] - 2026-12-14
 
 GuideLLM throughput, without guessing what the field means.
