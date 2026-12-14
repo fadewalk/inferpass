@@ -260,6 +260,47 @@ Fails when:
 - **More than one replica.** Each engine exposes its own gauges; sum `running`,
   and take the **minimum** headroom across replicas, never the average. Routing
   is not balanced enough for an average to be safe.
+
+### F14 — Benchmark layouts, and why units are read before numbers
+
+The gate compares numbers produced by other tools, so the definition of each
+number matters more than the arithmetic on it. The three supported layouts do
+not agree on field names, percentile shape, or unit:
+
+| | TTFT | percentiles | unit |
+|---|---|---|---|
+| vLLM `--save-result` | `mean_ttft_ms`, `median_ttft_ms`, `std_ttft_ms` | `percentiles_ttft_ms`, a list of `(percentile, value)` pairs, scale 0–100 from `--metric-percentiles` | milliseconds, in the field name |
+| AIPerf `profile_export_aiperf.json` | `time_to_first_token` block: `avg`, `p50`–`p99` | same block | a `unit` string inside every metric block |
+| GuideLLM `benchmarks.json` | `time_to_first_token_ms.total` → `mean` / `p95` / `p99` | inside the distribution summary | milliseconds in the field name, **except `request_latency`, which is seconds** |
+
+Three consequences the parser implements:
+
+1. **A scalar `p95_ttft_ms` does not exist in vLLM's summary.** Percentiles are
+   pairs. Reading only flat keys leaves TTFT p95 empty on real files, and an
+   empty metric does not fail a gate — it silently removes the check. The parser
+   reads the pairs and interpolates p95 from the reported neighbours, labelling
+   it. It never extrapolates: with data down to p90 there is no p95, and
+   inventing one would understate the tail exactly where the gate looks.
+
+2. **The unit is data, not a convention.** 800 ms and 0.8 s both pass a 1000 ms
+   threshold. A value whose unit is neither declared nor in the field name is
+   dropped with a note instead of being assumed to be milliseconds.
+
+3. **ITL is not TPOT.** vLLM documents TPOT as
+   `(end-to-end latency − TTFT) / (output tokens − 1)` aggregated per request, while
+   inter-token latency is the gap between streamed chunks. The two are close
+   under standard one-token-per-chunk decoding and diverge under chunking or
+   speculative decoding. Substituting one for the other would hide a real
+   difference, so a file that reports only ITL produces no TPOT row.
+
+Fails when:
+
+- **The two sides were measured by different tools.** A delta can come from the
+  measurement change rather than the code change, so the verdict is capped at
+  WARN in that case instead of returning a clean PASS.
+- **The engine changed how buckets are emitted.** With `--stream-interval`,
+  one streamed chunk carries several tokens; ITL then measures chunk gaps while
+  TPOT still normalizes per output token.
 - **Preemption is happening.** Swapped or preempted requests make occupancy
   oscillate; the number is still directionally right but noisy.
 
@@ -367,6 +408,24 @@ If a number matters to a purchase, it must come from a measurement, not from
   — the interpolation and the `+Inf` bucket behaviour implemented in F10
 - [Prometheus exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/)
   — the text format `metrics.py` parses
+
+**Benchmark output formats**
+
+- [vLLM `BenchmarkResult` fields](https://docs.vllm.ai/en/v0.10.1/api/vllm/benchmarks/serve.html)
+  — `percentiles_ttft_ms` as pairs, `request_goodput`, `total_input`/`total_output`
+- [vLLM benchmark CLI](https://docs.vllm.ai/en/latest/benchmarking/cli/) — the
+  TPOT formula, and the note that ITL and TPOT coincide only with standard
+  one-token-per-chunk decoding
+- [AIPerf JSON export schema](https://docs.nvidia.com/aiperf/reference/json-export-schema)
+  — the per-metric `unit` field, the `avg`/`p50`–`p99` block shape, and the
+  record/aggregate/derived distinction
+- [AIPerf metrics reference](https://docs.nvidia.com/aiperf/reference/ai-perf-metrics-reference)
+  — TTFT measured in nanoseconds and displayed in milliseconds
+- [GuideLLM metric paths](https://vllm-project.github.io/guidellm/main/guides/warnings/)
+  — `time_to_first_token_ms.total`, `request_latency` in seconds, and the
+  documented statistic names
+- [GuideLLM metrics guide](https://vllm-project.github.io/guidellm/stable/guides/metrics/)
+  — the TTFT / ITL / TPOT definitions and the SLO attainment semantics
 - The Fréchet bounds on joint probability (standard result): P(A∩B) is between max(0, P(A)+P(B)−1) and min(P(A), P(B)) — used in F11.
 
 **Hardware**

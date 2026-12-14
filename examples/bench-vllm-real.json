@@ -1,0 +1,67 @@
+{
+  "model_id": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8",
+  "completed": 2048,
+  "total_input": 2097155,
+  "total_output": 2097152,
+  "request_throughput": 15.46,
+  "request_goodput": 11.2,
+  "output_throughput": 15828.3,
+  "total_token_throughput": 31656.63,
+  "mean_ttft_ms": 4490.58,
+  "median_ttft_ms": 1534.84,
+  "std_ttft_ms": 3211.4,
+  "percentiles_ttft_ms": [
+    [
+      50.0,
+      1534.84
+    ],
+    [
+      90.0,
+      8900.2
+    ],
+    [
+      99.0,
+      15465.31
+    ]
+  ],
+  "mean_tpot_ms": 59.45,
+  "median_tpot_ms": 61.04,
+  "std_tpot_ms": 8.2,
+  "percentiles_tpot_ms": [
+    [
+      50.0,
+      61.04
+    ],
+    [
+      99.0,
+      63.01
+    ]
+  ],
+  "mean_itl_ms": 59.45,
+  "median_itl_ms": 52.75,
+  "std_itl_ms": 12.4,
+  "percentiles_itl_ms": [
+    [
+      50.0,
+      52.75
+    ],
+    [
+      99.0,
+      131.46
+    ]
+  ],
+  "mean_e2el_ms": 29500.0,
+  "median_e2el_ms": 29000.0,
+  "std_e2el_ms": 2010.5,
+  "percentiles_e2el_ms": [
+    [
+      50.0,
+      29000.0
+    ],
+    [
+      99.0,
+      40000.0
+    ]
+  ],
+  "benchmark_duration": 132.49
+}

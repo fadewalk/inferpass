@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.7",
+  "time_to_first_token": {
+    "unit": "ms",
+    "avg": 347.15,
+    "min": 204.55,
+    "max": 1052.66,
+    "p50": 289.49,
+    "p90": 577.05,
+    "p95": 612.4,
+    "p99": 815.02,
+    "std": 143.57,
+    "count": 1000,
+    "sum": 347150.0
+  },
+  "inter_token_latency": {
+    "unit": "ms",
+    "avg": 3.57,
+    "min": 1.99,
+    "max": 8.55,
+    "p50": 3.49,
+    "p95": 4.2,
+    "p99": 5.78,
+    "std": 0.54,
+    "count": 1000,
+    "sum": 3570.0
+  },
+  "request_latency": {
+    "unit": "ms",
+    "avg": 2101.75,
+    "min": 693.08,
+    "max": 4770.98,
+    "p50": 2057.5,
+    "p95": 2319.79,
+    "p99": 3613.75,
+    "std": 303.17,
+    "count": 1000,
+    "sum": 2101750.0
+  },
+  "request_throughput": {
+    "unit": "requests/sec",
+    "avg": 45.7
+  },
+  "output_token_throughput": {
+    "unit": "tokens/sec",
+    "avg": 22521.42
+  },
+  "request_count": {
+    "unit": "requests",
+    "avg": 1000.0
+  }
+}

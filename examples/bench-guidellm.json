@@ -1,0 +1,57 @@
+{
+  "benchmarks": [
+    {
+      "id_": "synchronous",
+      "duration": 128.4,
+      "config": {
+        "backend": {
+          "model": "meta-llama/Llama-3.1-8B-Instruct"
+        }
+      },
+      "metrics": {
+        "time_to_first_token_ms": {
+          "successful": {
+            "mean": 26.5,
+            "median": 25.1,
+            "p95": 31.4,
+            "p99": 34.2
+          },
+          "total": {
+            "mean": 26.5,
+            "median": 25.1,
+            "p95": 32.5,
+            "p99": 35.1,
+            "count": 1000
+          }
+        },
+        "time_per_output_token_ms": {
+          "total": {
+            "mean": 22.3,
+            "median": 22.1,
+            "p95": 24.1,
+            "p99": 24.8,
+            "count": 1000
+          }
+        },
+        "inter_token_latency_ms": {
+          "total": {
+            "mean": 21.9,
+            "median": 21.6,
+            "p95": 23.5,
+            "p99": 24.2,
+            "count": 1000
+          }
+        },
+        "request_latency": {
+          "total": {
+            "mean": 130.2,
+            "median": 125.4,
+            "p95": 150.2,
+            "p99": 160.5,
+            "count": 1000
+          }
+        }
+      }
+    }
+  ]
+}

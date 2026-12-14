@@ -23,6 +23,12 @@ METRICS = [
     ("output_throughput", "Output throughput (tok/s)", "higher_better", 5.0),
     ("request_throughput", "Request throughput (req/s)", "higher_better", 5.0),
     (
+        "request_goodput",
+        "Request goodput (req/s, SLO-bound)",
+        "higher_better",
+        5.0,
+    ),
+    (
         "cost_per_million_output_tokens",
         "$ / 1M output tokens",
         "lower_better",
@@ -69,6 +75,8 @@ class GateResult:
     candidate_file: str
     checks: List[Check] = field(default_factory=list)
     reasons: List[str] = field(default_factory=list)
+    baseline_layout: str = "generic"
+    candidate_layout: str = "generic"
 
     @property
     def exit_code(self) -> int:
@@ -80,6 +88,10 @@ class GateResult:
             "exit_code": self.exit_code,
             "baseline": self.baseline_file,
             "candidate": self.candidate_file,
+            "layouts": {
+                "baseline": self.baseline_layout,
+                "candidate": self.candidate_layout,
+            },
             "checks": [c.to_dict() for c in self.checks],
             "reasons": self.reasons,
         }
@@ -88,6 +100,11 @@ class GateResult:
 def _metric_value(result: BenchResult, key: str) -> Optional[float]:
     if key == "cost_per_million_output_tokens":
         value = result.extra.get("cost_per_million_output_tokens")
+        return float(value) if isinstance(value, (int, float)) else None
+    if key == "request_goodput":
+        # Reported by `vllm bench serve --goodput ...`; absent from tools that
+        # do not enforce an SLO while measuring. Absent is not zero.
+        value = result.extra.get("request_goodput")
         return float(value) if isinstance(value, (int, float)) else None
     value = result.metrics().get(key)
     return float(value) if isinstance(value, (int, float)) else None
@@ -180,7 +197,7 @@ def compare(
     for key, label, direction, default_threshold in METRICS:
         if key.endswith("_ms"):
             threshold = latency_threshold_pct
-        elif "throughput" in key:
+        elif "throughput" in key or "goodput" in key:
             threshold = throughput_threshold_pct
         else:
             threshold = default_threshold
@@ -241,10 +258,34 @@ def compare(
     else:
         verdict = "PASS"
 
+    # How the numbers were read is part of the evidence. A verdict computed from
+    # fields that were guessed by name is weaker than one from a known layout,
+    # and the reader cannot tell the difference unless we say so.
+    if baseline.layout != candidate.layout:
+        if verdict == "PASS":
+            # A comparison across tools can look like an improvement purely
+            # because the measurement changed. Never hand back a clean PASS for it.
+            verdict = "WARN"
+        reasons.append(
+            f"layouts differ ({baseline.layout} vs {candidate.layout}): the two sides "
+            "were measured by different tools, so a delta may come from the measurement "
+            "rather than the change — run the same tool on both sides"
+        )
+
+    note_sides: Dict[str, List[str]] = {}
+    for side, parsed in (("baseline", baseline), ("candidate", candidate)):
+        for note in parsed.notes:
+            note_sides.setdefault(note, []).append(side)
+    for note, sides in note_sides.items():
+        scope = "both files" if len(sides) == 2 else f"{sides[0]} file"
+        reasons.append(f"parse note ({scope}): {note}")
+
     return GateResult(
         verdict=verdict,
         baseline_file=baseline.source_file,
         candidate_file=candidate.source_file,
         checks=checks,
         reasons=reasons,
+        baseline_layout=baseline.layout,
+        candidate_layout=candidate.layout,
     )

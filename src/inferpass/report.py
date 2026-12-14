@@ -309,8 +309,8 @@ def render_gate(result: GateResult) -> str:
     lines = [
         f"# inferpass gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
         "",
-        f"- baseline: `{result.baseline_file}`",
-        f"- candidate: `{result.candidate_file}`",
+        f"- baseline: `{result.baseline_file}` ({result.baseline_layout})",
+        f"- candidate: `{result.candidate_file}` ({result.candidate_layout})",
         f"- exit code: `{result.exit_code}`",
         "",
         _table(

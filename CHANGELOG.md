@@ -2,6 +2,47 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.0] - 2026-12-14
+
+The gate now reads the files the tools actually write.
+
+### Fixed
+
+- **Real vLLM summaries have no `p95_ttft_ms`.** Percentiles arrive as
+  `percentiles_ttft_ms`, a list of `(percentile, value)` pairs; the old
+  substring matcher skipped them, so TTFT p95 came back empty on real files and
+  the check quietly disappeared instead of failing. The parser reads the pairs,
+  interpolates a missing p95 between reported neighbours, and labels it.
+- **Inter-token latency was being read as TPOT.** They measure different
+  intervals — TPOT divides the decode window per output token, ITL is the gap
+  between streamed chunks. A file that reports only ITL now produces no TPOT
+  row rather than a substituted one.
+- **Units were assumed to be milliseconds.** GuideLLM reports
+  `request_latency` in seconds next to `*_ms` metrics, and AIPerf states a
+  `unit`. Values are now converted from the declared unit, and a value whose
+  unit cannot be established is dropped with a note instead of being guessed.
+
+### Added
+
+- Layout detection for vLLM, AIPerf and GuideLLM, with a `generic` fallback that
+  says in the report that its fields were matched by name.
+- Parse notes surface in `gate` output, merged across both sides, so a verdict
+  built on an interpolated or guessed number says so.
+- `request_goodput` is judged as its own row when the file reports it
+  (`vllm bench serve --goodput`). Throughput flat while goodput falls is the
+  signature of a tail leaving the SLO.
+- A verdict is capped at WARN when the two sides were measured by different
+  tools: a delta from changing the measurement is not evidence about the change.
+- Internal order checks: p99 below p95, or p95 below the mean, is flagged
+  rather than reported as fact.
+- `examples/bench-vllm-real.json`, `examples/bench-aiperf.json`,
+  `examples/bench-guidellm.json` — one real sample per layout, used by the tests.
+
+### Notes
+
+- GuideLLM throughput fields are not read yet; the gate reports them as missing
+  instead of deriving them from tokens and duration.
+
 ## [0.5.0] - 2026-12-13
 
 The live half: how much room is left before latency notices.

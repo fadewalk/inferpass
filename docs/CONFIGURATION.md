@@ -139,3 +139,18 @@ If the fit is bad after this, the model is missing an effect (see
 | `unknown dtype` | typo in `model.dtype` |
 | `hardware.tp=8 exceeds hardware.count=1` | TP shards need distinct GPUs |
 | `no comparable metrics found` | the benchmark JSON does not contain TTFT/TPOT/throughput keys |
+| `parse note (...): matched by name` | the file matched none of the known layouts; values were matched by field name and may come from the wrong field |
+| `parse note (...): p95 interpolated` | the source reported neighbouring percentiles but not p95 itself; the value is interpolated, not measured |
+| `parse note (...): no p95` | the source stops below p95; no value is reported rather than extrapolated |
+| `parse note (...): unit ... not recognized` | the declared unit is not in the known set, so the value was dropped instead of assumed to be ms |
+| `layouts differ (vllm vs aiperf)` | the two sides were measured by different tools; the verdict is capped at WARN |
+
+### Benchmark layouts
+
+`gate`, `baseline save` and `observe --expect` accept JSON from
+`vllm bench serve --save-result`, AIPerf's `profile_export_aiperf.json` and
+GuideLLM's `benchmarks.json`. The layout is detected from the file, not from the
+file name; `examples/bench-vllm-real.json`, `bench-aiperf.json` and
+`bench-guidellm.json` show one of each. `inferpass gate` prints the layout it
+detected next to each file, so a surprising number can be traced to how it was
+read. See F14 in [REFERENCES.md](REFERENCES.md) for the field and unit table.

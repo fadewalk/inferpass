@@ -223,14 +223,23 @@ These hold everywhere and are the things to check when changing code:
     disagree at exactly the moments that matter.
 11. **`headroom` never reports a number it cannot support.** Idle, missing gauge
     or missing plan capacity all produce `unknown` with a reason, never `ok`.
-12. **Units live in names:** `_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`.
-   Mixing them is the most common review comment.
+12. **Units are read, never assumed.** In our own types the unit lives in the
+   name (`_ms`, `_s`, `_gb`, `_gbps`, `_tflops`, `usd_per_million_*`). In a
+   benchmark file the unit comes from the file: AIPerf's per-metric `unit`, the
+   `_ms` suffix on vLLM and GuideLLM fields, and `request_latency` as the
+   documented exception in seconds. A value whose unit cannot be established is
+   dropped with a note — 800 ms and 0.8 s pass the same threshold.
+13. **Parsing evidence travels with the verdict.** `BenchResult.notes` records
+   what was interpolated, converted or guessed; `gate` merges those into its
+   reasons and prints the detected layout on both sides. A verdict whose inputs
+   were guessed by field name must not look like one whose inputs were read
+   from a known schema.
 
 ## 5. Extension points
 
 | Want to add | Touch | Watch out for |
 |---|---|---|
-| A new benchmark format | `bench.py`: add key patterns to `TTFT_KEYS` / `TPOT_KEYS` / `TPUT_KEYS`, or a dedicated parser selected by a top-level discriminator | Keep the heuristic fallback; do not require a schema version |
+| A new benchmark format | `bench.py`: a `_read_<tool>()` reader plus a branch in `detect_layout()`; touch `TTFT_KEYS` / `TPOT_KEYS` only for files with no markers | Return `None` and append to `result.notes` when a value cannot be unit-normalized. Keep the generic fallback: it must announce itself, not raise |
 | A new GPU | `catalog.py` `GPUS` row + alias | Dense numbers only; include the datasheet link in the PR |
 | A new model | `MODELS` entry: params, layers, hidden, kv_heads, head_dim; `active_params_b` for MoE; `use_mla` for latent attention | Verify `kv_heads × head_dim` against the HF config's `num_key_value_heads × head_dim` |
 | A new metric in the gate | `gate.METRICS` tuple + `_metric_value` if it lives outside `metrics()` | Declare its direction. A metric without a direction is a bug |

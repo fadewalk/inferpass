@@ -105,6 +105,36 @@ Exit code is `0` for PASS/WARN and `1` for FAIL, so it drops straight into a pip
 
 When the benchmark JSON contains raw per-request samples, the p95 delta gets a bootstrap 95% confidence interval, recomputed at the same percentile the row reports. A regression whose interval crosses zero is downgraded to WARN instead of blocking on noise — in `examples/bench-candidate-warn.json` a 13.2% TTFT increase lands on a CI of [-0.1, +30.7], which is not enough evidence to block.
 
+### What it reads, and what it refuses to assume
+
+The three tools do not describe the same number the same way. vLLM reports
+`mean_ttft_ms` and a list of percentiles, AIPerf states a `unit` inside every
+metric block, and GuideLLM mixes `*_ms` fields with a `request_latency` in
+**seconds**. A parser that matches field names by substring reads all three and
+is wrong on at least one.
+
+So the layout is matched first, then every value is converted to milliseconds
+using the unit the file itself declares. A value whose unit cannot be
+established is dropped with a note, never assumed to be milliseconds — 800 ms
+and 0.8 s pass every threshold there is, and they mean different things.
+
+Percentiles come from the reported pairs. A percentile the file did not report
+is interpolated only between its reported neighbours and labelled as such; if
+the source stops at p90, there is no p95 in the report. Inter-token latency is
+never substituted for TPOT: they measure different intervals.
+
+`examples/bench-vllm-real.json`, `examples/bench-aiperf.json` and
+`examples/bench-guidellm.json` are one sample per layout. The gate prints the
+detected layout on both sides, and caps the verdict at WARN when the two sides
+were measured by different tools — a delta that comes from changing the
+measurement is not evidence that the change helped.
+
+If a benchmark file also reports SLO-bound goodput (`vllm bench serve --goodput`),
+that number is judged as its own row. Throughput holding steady while goodput
+falls is the signature of a tail that quietly left the SLO.
+
+A real vLLM pair that fails on goodput alone — throughput and TPOT flat, TTFT only WARN — is in `examples/reports/gate.md`.
+
 ## 3. Catch the drift the gate misses
 
 A gate compares two runs. The failure mode that hurts more is five releases,
