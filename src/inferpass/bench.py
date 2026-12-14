@@ -520,10 +520,32 @@ def _read_guidellm(raw: Any, result: BenchResult) -> None:
         if e2el is not None:
             result.extra["e2el_mean_ms"] = e2el
 
-    notes.append(
-        "GuideLLM throughput fields are not read yet; the gate reports throughput "
-        "as missing rather than deriving it"
-    )
+    # GuideLLM's `*_per_second` fields are window-level rates, not per-request
+    # rates: `rate_distribution_from_timings` weights events by interval
+    # duration, so the mean is the throughput over the measurement window.
+    # `request_goodput` is documented as computed over the same window, which
+    # is what makes the two comparable.
+    for key, attr in (
+        ("requests_per_second", "request_throughput"),
+        ("output_tokens_per_second", "output_throughput"),
+        ("tokens_per_second", "total_token_throughput"),
+    ):
+        node = find(key)
+        if node is None:
+            continue
+        value = _number(_stat_from_distribution(node, "mean"))
+        if value is not None:
+            setattr(result, attr, value)
+
+    goodput_node = find("request_goodput")
+    if goodput_node is not None:
+        goodput = _number(_stat_from_distribution(goodput_node, "mean"))
+        if goodput is not None:
+            result.extra["request_goodput"] = goodput
+
+    attainment = _number(run.get("metrics", {}).get("slo_attainment"))
+    if attainment is not None:
+        result.extra["slo_attainment"] = attainment
 
 
 # --------------------------------------------------------------------------- #

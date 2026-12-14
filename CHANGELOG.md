@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.1] - 2026-12-14
+
+GuideLLM throughput, without guessing what the field means.
+
+### Added
+
+- `requests_per_second`, `output_tokens_per_second` and `tokens_per_second`
+  are read as **window-level** throughput. GuideLLM builds them with
+  `rate_distribution_from_timings`, which weights events by interval duration,
+  so the mean is throughput over the measurement window rather than a per-request
+  rate — a distinction worth a factor of the concurrency.
+- `request_goodput` and `slo_attainment` are read when the run configured
+  latency objectives, so a GuideLLM file now fills every gate row that a vLLM
+  file does.
+
+### Notes
+
+- GuideLLM computes goodput only when objectives are set; absent stays absent
+  and is never read as zero.
+
 ## [0.6.0] - 2026-12-14
 
 The gate now reads the files the tools actually write.

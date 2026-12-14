@@ -153,4 +153,6 @@ GuideLLM's `benchmarks.json`. The layout is detected from the file, not from the
 file name; `examples/bench-vllm-real.json`, `bench-aiperf.json` and
 `bench-guidellm.json` show one of each. `inferpass gate` prints the layout it
 detected next to each file, so a surprising number can be traced to how it was
-read. See F14 in [REFERENCES.md](REFERENCES.md) for the field and unit table.
+read. GuideLLM's throughput fields are window-level rates, not per-request
+rates (F14 explains why). See F14 in [REFERENCES.md](REFERENCES.md) for the
+field and unit table.

@@ -273,7 +273,7 @@ not agree on field names, percentile shape, or unit:
 | AIPerf `profile_export_aiperf.json` | `time_to_first_token` block: `avg`, `p50`–`p99` | same block | a `unit` string inside every metric block |
 | GuideLLM `benchmarks.json` | `time_to_first_token_ms.total` → `mean` / `p95` / `p99` | inside the distribution summary | milliseconds in the field name, **except `request_latency`, which is seconds** |
 
-Three consequences the parser implements:
+Four consequences the parser implements:
 
 1. **A scalar `p95_ttft_ms` does not exist in vLLM's summary.** Percentiles are
    pairs. Reading only flat keys leaves TTFT p95 empty on real files, and an
@@ -286,7 +286,15 @@ Three consequences the parser implements:
    threshold. A value whose unit is neither declared nor in the field name is
    dropped with a note instead of being assumed to be milliseconds.
 
-3. **ITL is not TPOT.** vLLM documents TPOT as
+3. **GuideLLM's `*_per_second` fields are window-level, not per-request.**
+   They are built by `rate_distribution_from_timings`, which computes event
+   rates over intervals weighted by interval duration, so the mean is throughput
+   over the measurement window. Reading them as "rate per request" would understate
+   aggregate throughput by roughly the concurrency. The same function is applied
+   to `request_goodput`, which the schema documents as computed over the same
+   window as `requests_per_second` precisely so the two are comparable.
+
+4. **ITL is not TPOT.** vLLM documents TPOT as
    `(end-to-end latency − TTFT) / (output tokens − 1)` aggregated per request, while
    inter-token latency is the gap between streamed chunks. The two are close
    under standard one-token-per-chunk decoding and diverge under chunking or
@@ -426,6 +434,13 @@ If a number matters to a purchase, it must come from a measurement, not from
   documented statistic names
 - [GuideLLM metrics guide](https://vllm-project.github.io/guidellm/stable/guides/metrics/)
   — the TTFT / ITL / TPOT definitions and the SLO attainment semantics
+- [GuideLLM metrics schema](https://github.com/vllm-project/guidellm/blob/main/src/guidellm/benchmark/schemas/metrics.py)
+  — `requests_per_second`, `output_tokens_per_second`, `tokens_per_second`,
+  `request_goodput`, and the goodput note that it is computed over the same
+  measurement window as `requests_per_second`
+- [GuideLLM `rate_distribution_from_timings`](https://github.com/vllm-project/guidellm/blob/main/src/guidellm/schemas/base/statistics.py)
+  — "computes event rates over time intervals weighted by interval duration",
+  which is what makes those fields window-level rather than per-request
 - The Fréchet bounds on joint probability (standard result): P(A∩B) is between max(0, P(A)+P(B)−1) and min(P(A), P(B)) — used in F11.
 
 **Hardware**

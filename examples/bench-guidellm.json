@@ -50,6 +50,41 @@
             "p99": 160.5,
             "count": 1000
           }
+        },
+        "requests_per_second": {
+          "successful": {
+            "mean": 7.79,
+            "p50": 7.75,
+            "p95": 8.1
+          },
+          "total": {
+            "mean": 7.79,
+            "p50": 7.75,
+            "p95": 8.1,
+            "mean_sq": 60.9
+          }
+        },
+        "output_tokens_per_second": {
+          "total": {
+            "mean": 39.0,
+            "p50": 38.8,
+            "p95": 41.2
+          }
+        },
+        "tokens_per_second": {
+          "total": {
+            "mean": 101.0,
+            "p50": 100.4,
+            "p95": 105.3
+          }
+        },
+        "slo_attainment": 0.924,
+        "request_goodput": {
+          "total": {
+            "mean": 7.2,
+            "p50": 7.18,
+            "p95": 7.52
+          }
         }
       }
     }

@@ -185,10 +185,40 @@ def test_guidellm_prefers_the_total_block_over_successful_only():
     assert result.ttft_p95_ms == pytest.approx(32.5)
 
 
-def test_guidellm_announces_the_throughput_gap():
+def test_guidellm_reads_window_level_throughput():
+    # `*_per_second` fields are weighted by interval duration, so their mean is
+    # throughput over the measurement window, not a per-request rate.
     result = parse(os.path.join(EXAMPLES, "bench-guidellm.json"))
-    assert result.output_throughput is None
-    assert any("throughput" in note for note in result.notes)
+    assert result.request_throughput == pytest.approx(7.79)
+    assert result.output_throughput == pytest.approx(39.0)
+    assert result.total_token_throughput == pytest.approx(101.0)
+
+
+def test_guidellm_reads_goodput_and_attainment():
+    result = parse(os.path.join(EXAMPLES, "bench-guidellm.json"))
+    assert result.extra["request_goodput"] == pytest.approx(7.20)
+    assert result.extra["slo_attainment"] == pytest.approx(0.924)
+
+
+def test_guidellm_without_goodput_reports_no_goodput(tmp_path):
+    # Goodput is present only when latency objectives were configured; absent
+    # must not be read as zero.
+    result = _parse_payload(
+        tmp_path,
+        {
+            "benchmarks": [
+                {
+                    "duration": 10.0,
+                    "metrics": {
+                        "time_to_first_token_ms": {"total": {"mean": 20.0, "p95": 25.0}},
+                        "requests_per_second": {"total": {"mean": 100.0}},
+                    },
+                }
+            ]
+        },
+    )
+    assert result.request_throughput == pytest.approx(100.0)
+    assert "request_goodput" not in result.extra
 
 
 # --------------------------------------------------------------------------- #
