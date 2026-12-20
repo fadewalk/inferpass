@@ -205,7 +205,9 @@ The model intentionally ignores, and therefore mis-estimates, these effects:
 
 - tensor-parallel all-reduce and pipeline bubbles (optimistic at high TP);
 - chunked prefill overlapping with decode (pessimistic TTFT under load);
-- prefix caching (pessimistic when hit rate is high);
+- prefix caching beyond a declared average hit rate: hits and misses are not
+  differentiated per request, and a working set larger than the KV pool is
+  treated as a full miss (the cliff), not as partial caching;
 - speculative decoding (pessimistic throughput);
 - MoE routing imbalance and expert parallelism (optimistic at high concurrency);
 - CUDA graph capture, attention backend differences, driver versions;

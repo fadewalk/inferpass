@@ -73,6 +73,15 @@ Everything else — SLO, prompt/output shape, efficiency factors, price — has 
 
 The estimator is a roofline model: prefill is compute bound, decode is bandwidth bound, KV cache decides how many sequences fit. It is deliberately conservative and **must be calibrated** against a measured run before procurement. [docs/DESIGN.md](https://github.com/fadewalk/inferpass/blob/main/docs/DESIGN.md) explains the design, [docs/REFERENCES.md](https://github.com/fadewalk/inferpass/blob/main/docs/REFERENCES.md) traces every number to a datasheet or a paper, and [docs/LANDSCAPE.md](https://github.com/fadewalk/inferpass/blob/main/docs/LANDSCAPE.md) is honest about which of these calculations someone else already does better.
 
+Most production prompts are mostly a shared prefix. Add a `prefix_cache` block
+and the plan stops charging prefill for the cached tokens — but only while the
+working set fits the KV pool: past that edge the hit rate collapses (AWS
+measured 99.4% → 24.9% → 0%), and `plan` falls back to a cold prefill and
+reports a `prefix cache cliff`. On the same H100 at an 8,192-token prompt, an
+85% hit rate moves the plan from 8 concurrent requests at 0.83 req/s to 79 at
+3.06 req/s. See `examples/qwen3-32b-h100-prefix-cache.yaml` and
+`examples/reports/plan-prefix-cache.md`.
+
 ## 2. Gate the release
 
 ```bash
@@ -280,6 +289,7 @@ capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
       from the file instead of assumed
 - [x] `gate --readback` — declared vs observed server config; a mismatch caps PASS
       at WARN
+- [x] `prefix_cache` in `plan` — cached prefill, working-set cliff
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
 - [ ] `headroom` exporter — the same number as a Prometheus gauge, for HPA
 - [ ] GitHub Action with PR comment

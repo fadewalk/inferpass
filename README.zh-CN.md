@@ -62,6 +62,8 @@ SLO、输入输出长度、效率因子、单价都有显式默认值，可以�
 
 估算器是 roofline 模型：prefill 受算力约束（FP8 走 FP8 算力通道，不是套 BF16），decode 受带宽约束，KV cache 决定能装多少并发。它刻意偏保守，**采购前必须用实测校准**。设计思路见 [docs/DESIGN.md](docs/DESIGN.md)，每个公式和常数的出处见 [docs/REFERENCES.md](docs/REFERENCES.md)，字段说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
 
+生产里的 prompt 大多是共享前缀。加一个 `prefix_cache` 块，估算就不再对命中的 token 收 prefill 的账——但前提是工作集装得进 KV 池：越过那条线，命中率是断崖（AWS 实测 99.4% → 24.9% → 0%），`plan` 会退回按冷 prefill 估算并在报告里写明 `prefix cache cliff`。同一张 H100、8,192 token 的 prompt，85% 命中率会把计划从 8 并发 / 0.83 req/s 变成 79 并发 / 3.06 req/s。示例见 `examples/qwen3-32b-h100-prefix-cache.yaml` 和 `examples/reports/plan-prefix-cache.md`。
+
 ## 二、给发布装一道门
 
 ```bash
@@ -223,6 +225,7 @@ inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
 - [x] `headroom` — 从 KV 占用算出剩余并发
 - [x] vLLM / AIPerf / GuideLLM 各自的布局读取器，单位从文件读而不是假设
 - [x] `gate --readback` — 声明的服务端配置 vs 实际观测；不一致把 PASS 压到 WARN
+- [x] `plan` 的 `prefix_cache` — 缓存 prefill、工作集断崖判定
 - [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] `headroom` exporter — 同一个数字做成 Prometheus gauge，供 HPA 使用
 - [ ] GitHub Action + PR 评论

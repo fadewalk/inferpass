@@ -88,6 +88,48 @@ concurrency grows. The report names it explicitly.
 Use the p50 of your real traffic, not the maximum. A capacity plan built on the
 longest prompt you have ever seen will recommend hardware you do not need.
 
+## `prefix_cache`
+
+Optional. Declare it when most of each prompt is a shared prefix (a system
+prompt, tool schemas, a retrieved document). Omit it and prompts are costed at
+full length.
+
+```yaml
+prefix_cache:
+  hit_rate: 0.85            # required, in [0, 1)
+  working_set_tokens: 120000  # optional, >= 1
+```
+
+| field | type | default | unit | notes |
+|---|---|---|---|---|
+| `hit_rate` | float | required | ratio | Share of prompt tokens served from cache. Must be `< 1`: something still has to be prefilled. |
+| `working_set_tokens` | int | none | tokens | Distinct prefix tokens the traffic draws on. Compared with the KV pool at `kv_watermark`. |
+
+What changes when it is set:
+
+- **Prefill (TTFT):** MLP FLOPs scale with `prompt × (1 − hit_rate)`;
+  attention scales with `prompt × uncached_prompt`, because the uncached suffix
+  still attends over the whole context (the cached KV is read, not recomputed).
+- **Memory:** the shared working set is counted once, then each in-flight
+  sequence only pays for `uncached_prompt + output_tokens`:
+  `max_seqs_by_memory = (pool_tokens − working_set_tokens) / (uncached + output)`.
+- **Decode (TPOT):** unchanged. Every sequence still reads its whole context
+  KV per step.
+
+The cliff. If `working_set_tokens` is greater than the KV pool
+(`tokens that fit in KV × kv_watermark`), the shared prefixes cannot all stay
+resident; hit rate does not decay smoothly, it collapses (AWS measured 99.4% →
+24.9% → 0%). The plan therefore falls back to `hit_rate = 0`, keeps the cold
+prefill numbers, and adds a `prefix cache cliff` note. `fits` in the JSON output
+is `false`.
+
+If `working_set_tokens` is omitted, the declared hit rate is used as given and
+the report notes that whether the KV pool can hold the prefixes was not checked
+(`fits` is `null`).
+
+See F15 in [REFERENCES.md](REFERENCES.md) and
+`examples/qwen3-32b-h100-prefix-cache.yaml` / `examples/reports/plan-prefix-cache.md`.
+
 ## `options`
 
 | field | type | default | unit | notes |
@@ -138,6 +180,8 @@ If the fit is bad after this, the model is missing an effect (see
 | `hardware.hourly_usd is required` | non-catalog GPU without a price |
 | `unknown dtype` | typo in `model.dtype` |
 | `hardware.tp=8 exceeds hardware.count=1` | TP shards need distinct GPUs |
+| `prefix_cache.hit_rate must be in [0, 1)` | hit rate is 1 (nothing left to prefill) or negative |
+| `prefix_cache.working_set_tokens must be >= 1 when set` | zero or negative working set |
 | `no comparable metrics found` | the benchmark JSON does not contain TTFT/TPOT/throughput keys |
 | `parse note (...): matched by name` | the file matched none of the known layouts; values were matched by field name and may come from the wrong field |
 | `parse note (...): p95 interpolated` | the source reported neighbouring percentiles but not p95 itself; the value is interpolated, not measured |

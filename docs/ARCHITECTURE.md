@@ -246,6 +246,11 @@ These hold everywhere and are the things to check when changing code:
    mismatch or an unobserved field caps the verdict at WARN; it never fails a
    release, because a wrong claim is not a regression. The report always states
    the readback status — `not provided` is printed, not omitted.
+15. **A cache hit rate is a claim about the working set.** `plan` only trusts a
+   declared `prefix_cache.hit_rate` while `working_set_tokens` fits the KV pool
+   at `kv_watermark`. A larger working set is a cliff, not a slope: the
+   estimator uses `h = 0`, says so in the notes, and records `fits: false` in
+   the JSON rather than interpolating a partial hit rate.
 
 ## 5. Extension points
 

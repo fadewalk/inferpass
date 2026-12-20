@@ -164,6 +164,26 @@ class WorkloadSpec:
 
 
 @dataclass
+class PrefixCacheSpec:
+    """How much of each prompt is expected to come from the prefix cache.
+
+    `hit_rate` is the share of prompt tokens served from cache (0 <= h < 1).
+    `working_set_tokens` is the number of distinct prefix tokens the traffic
+    draws on. When the working set does not fit in the KV pool, the hit rate is
+    not sustainable: the estimator falls back to h = 0 and says so.
+    """
+
+    hit_rate: float
+    working_set_tokens: Optional[int] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "hit_rate": self.hit_rate,
+            "working_set_tokens": self.working_set_tokens,
+        }
+
+
+@dataclass
 class Options:
     gpu_mem_util: float = 0.90
     decode_efficiency: float = 0.72
@@ -200,6 +220,7 @@ class Plan:
     slo: SLOSpec = field(default_factory=SLOSpec)
     workload: WorkloadSpec = field(default_factory=WorkloadSpec)
     options: Options = field(default_factory=Options)
+    prefix_cache: Optional[PrefixCacheSpec] = None
     source: str = "<inline>"
 
     def fingerprint(self) -> str:
@@ -213,6 +234,9 @@ class Plan:
             "slo": self.slo.to_dict(),
             "workload": self.workload.to_dict(),
             "options": self.options.to_dict(),
+            "prefix_cache": (
+                self.prefix_cache.to_dict() if self.prefix_cache is not None else None
+            ),
         }
 
 
@@ -297,6 +321,21 @@ def plan_from_dict(raw: Dict[str, Any], source: str = "<inline>") -> Plan:
     slo_raw = raw.get("slo") or {}
     wl_raw = raw.get("workload") or {}
     opt_raw = raw.get("options") or {}
+    pc_raw = raw.get("prefix_cache")
+    prefix_cache = None
+    if pc_raw is not None:
+        if not isinstance(pc_raw, dict):
+            raise ConfigError("prefix_cache must be a mapping")
+        if pc_raw.get("hit_rate") is None:
+            raise ConfigError("prefix_cache.hit_rate is required when prefix_cache is set")
+        prefix_cache = PrefixCacheSpec(
+            hit_rate=float(pc_raw["hit_rate"]),
+            working_set_tokens=(
+                int(pc_raw["working_set_tokens"])
+                if pc_raw.get("working_set_tokens") is not None
+                else None
+            ),
+        )
     plan = Plan(
         model=model_from_dict(_require(raw, "model", "plan")),
         hardware=hardware_from_dict(_require(raw, "hardware", "plan")),
@@ -322,6 +361,7 @@ def plan_from_dict(raw: Dict[str, Any], source: str = "<inline>") -> Plan:
             kv_watermark=float(opt_raw.get("kv_watermark", 0.95)),
             cost_basis=str(opt_raw.get("cost_basis", "tp")).lower(),
         ),
+        prefix_cache=prefix_cache,
         source=source,
     )
     validate_plan(plan)
@@ -386,6 +426,16 @@ def validate_plan(plan: Plan) -> None:
         (
             o.cost_basis in COST_BASES,
             f"options.cost_basis must be one of {list(COST_BASES)}",
+        ),
+        (
+            plan.prefix_cache is None or 0 <= plan.prefix_cache.hit_rate < 1,
+            "prefix_cache.hit_rate must be in [0, 1)",
+        ),
+        (
+            plan.prefix_cache is None
+            or plan.prefix_cache.working_set_tokens is None
+            or plan.prefix_cache.working_set_tokens >= 1,
+            "prefix_cache.working_set_tokens must be >= 1 when set",
         ),
     ]
     for ok, message in checks:

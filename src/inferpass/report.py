@@ -38,6 +38,53 @@ def render_plan(plan: Plan, est: Estimate) -> str:
     slo = plan.slo
     wl = plan.workload
     fit = "yes" if est.fits else "no"
+    pc = est.prefix_cache
+    if pc is not None and pc["effective_hit_rate"] > 0:
+        seq_note = (
+            f"{est.max_seqs_by_memory:,} (at {pc['uncached_prompt_tokens']:,.0f} "
+            f"uncached + {wl.output_tokens} output tokens/seq"
+            + (
+                f", after {pc['working_set_tokens']:,} working-set tokens"
+                if pc["working_set_tokens"] is not None
+                else ""
+            )
+            + f", watermark {plan.options.kv_watermark:.0%})"
+        )
+    else:
+        seq_note = (
+            f"{est.max_seqs_by_memory:,} (at {wl.total_tokens} tokens/seq, "
+            f"watermark {plan.options.kv_watermark:.0%})"
+        )
+    cache_section: List[str] = []
+    if pc is not None:
+        if pc["fits"] is None:
+            fits_text = "not checked — working_set_tokens not declared"
+        elif pc["fits"]:
+            fits_text = "yes"
+        else:
+            fits_text = "no — cliff; estimated at 0% hit rate"
+        cache_section = [
+            "## Prefix cache",
+            "",
+            _table(
+                ["item", "value"],
+                [
+                    ["declared hit rate", f"{pc['declared_hit_rate']:.0%}"],
+                    ["effective hit rate", f"{pc['effective_hit_rate']:.0%}"],
+                    [
+                        "working set",
+                        (
+                            f"{pc['working_set_tokens']:,} tokens"
+                            if pc["working_set_tokens"] is not None
+                            else "not declared"
+                        ),
+                    ],
+                    ["KV pool at watermark", f"{pc['kv_pool_tokens']:,} tokens"],
+                    ["working set fits in KV pool", fits_text],
+                ],
+            ),
+            "",
+        ]
     lines = [
         f"# inferpass plan — {est.model} on {est.gpu}",
         "",
@@ -101,15 +148,11 @@ def render_plan(plan: Plan, est: Estimate) -> str:
                 ["KV pool available", _f(est.kv_pool_gb_per_gpu, 1, " GiB")],
                 ["KV bytes per token", f"{est.kv_bytes_per_token:,.0f}"],
                 ["tokens that fit in KV", f"{est.max_tokens_in_kv:,}"],
-                [
-                    "sequences that fit in KV",
-                    f"{est.max_seqs_by_memory:,} "
-                    f"(at {wl.total_tokens} tokens/seq, watermark "
-                    f"{plan.options.kv_watermark:.0%})",
-                ],
+                ["sequences that fit in KV", seq_note],
             ],
         ),
         "",
+        *cache_section,
         "## Latency",
         "",
         _table(

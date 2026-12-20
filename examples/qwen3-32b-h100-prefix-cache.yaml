@@ -1,0 +1,42 @@
+# A long-shared-prompt plan with a prefix cache.
+#
+# `inferpass plan -f examples/qwen3-32b-h100-prefix-cache.yaml`
+#
+# Every request shares a large fixed prefix (system prompt, tool schemas, a
+# retrieved document), so most prompt tokens are served from the KV cache.
+# working_set_tokens is the number of distinct prefix tokens the traffic draws
+# on; if it does not fit in the KV pool, the hit rate is not sustainable and
+# the report falls back to a cold prefill.
+
+model:
+  name: Qwen3-32B
+  dtype: fp8
+
+hardware:
+  name: H100-SXM-80GB
+  count: 1
+  tp: 1
+  hourly_usd: 3.00
+
+slo:
+  ttft_ms: 800
+  tpot_ms: 50
+  attainment: 0.99
+
+workload:
+  prompt_tokens: 8192
+  output_tokens: 512
+  target_qps: 2
+
+prefix_cache:
+  hit_rate: 0.85          # share of prompt tokens served from cache
+  working_set_tokens: 120000  # distinct prefix tokens across the traffic
+
+options:
+  gpu_mem_util: 0.90
+  decode_efficiency: 0.72
+  prefill_efficiency: 0.45
+  queue_factor: 0.15
+  max_num_seqs: 256
+  overhead_gb: 2.0
+  kv_watermark: 0.95

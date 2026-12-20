@@ -62,6 +62,7 @@ class Estimate:
     headroom_vs_target: Optional[float]
     fits: bool
     notes: List[str] = field(default_factory=list)
+    prefix_cache: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         def money(value: Optional[float]) -> Optional[float]:
@@ -79,6 +80,7 @@ class Estimate:
                 "max_tokens_in_kv": self.max_tokens_in_kv,
                 "max_seqs_by_memory": self.max_seqs_by_memory,
             },
+            "prefix_cache": self.prefix_cache,
             "latency": {
                 "ttft_base_ms": round(self.ttft_base_ms, 1),
                 "ttft_ms": round(self.ttft_ms, 1),
@@ -194,18 +196,75 @@ def estimate(plan: Plan) -> Estimate:
 
     kv_pool_per_gpu_gb = usable / GIB
     max_tokens_in_kv = int(usable / kv_per_token)
+    pool_tokens = int(max_tokens_in_kv * opt.kv_watermark)
+
+    # --- prefix cache -----------------------------------------------------
+    # A declared hit rate is only sustainable if the shared prefixes stay
+    # resident in the KV pool. When the working set is larger than the pool the
+    # cache does not degrade gracefully: hit rate collapses and TTFT goes back
+    # to a cold prefill (AWS, 2026-12). We take the conservative bound h = 0
+    # rather than guessing at the cliff edge.
+    pc = plan.prefix_cache
+    cache_info: Optional[Dict[str, Any]] = None
+    effective_hit_rate = 0.0
+    cliff = False
+    if pc is not None:
+        ws = pc.working_set_tokens
+        fits_ws: Optional[bool] = None if ws is None else ws <= pool_tokens
+        cliff = fits_ws is False and pc.hit_rate > 0
+        effective_hit_rate = 0.0 if cliff else pc.hit_rate
+        cache_info = {
+            "declared_hit_rate": round(pc.hit_rate, 4),
+            "effective_hit_rate": round(effective_hit_rate, 4),
+            "working_set_tokens": ws,
+            "kv_pool_tokens": pool_tokens,
+            "uncached_prompt_tokens": round(
+                wl.prompt_tokens * (1.0 - effective_hit_rate), 1
+            ),
+            "fits": fits_ws,
+        }
+        if cliff:
+            notes.append(
+                f"prefix cache cliff: the declared working set of {ws:,} tokens "
+                f"exceeds the {pool_tokens:,}-token KV pool (watermark "
+                f"{opt.kv_watermark:.0%}), so shared prefixes cannot stay resident. "
+                f"Estimated at hit_rate=0 (cold prefill); the declared "
+                f"{pc.hit_rate:.0%} hit rate is not sustainable here."
+            )
+        elif ws is None and pc.hit_rate > 0:
+            notes.append(
+                f"prefix cache: hit_rate {pc.hit_rate:.0%} taken as declared; "
+                "working_set_tokens is not set, so whether the KV pool can hold "
+                "the shared prefixes is not checked."
+            )
+
     # Peak-footprint accounting: every sequence is assumed to hold its full
-    # prompt+output in the cache at once. Conservative by design (see DESIGN.md).
-    max_seqs_by_memory = int(
-        max_tokens_in_kv * opt.kv_watermark / max(1, wl.total_tokens)
-    )
+    # prompt+output in the cache at once. With a prefix cache that fits, the
+    # shared working set is counted once and each sequence only pays for its
+    # uncached suffix plus its output. Conservative by design (see DESIGN.md).
+    cache_applies = cache_info is not None and not cliff and effective_hit_rate > 0
+    if cache_applies:
+        free_tokens = max(0.0, pool_tokens - (pc.working_set_tokens or 0))
+        per_seq = cache_info["uncached_prompt_tokens"] + wl.output_tokens
+        max_seqs_by_memory = int(free_tokens / max(1.0, per_seq))
+        if max_seqs_by_memory == 0:
+            notes.append(
+                "the prefix working set leaves no KV room for even one request "
+                "at this output length; lower working_set_tokens, raise "
+                "kv_watermark/VRAM, or plan without prefix_cache."
+            )
+    else:
+        max_seqs_by_memory = int(pool_tokens / max(1, wl.total_tokens))
 
     # --- prefill (TTFT) ---------------------------------------------------
     # 2 FLOPs per active parameter per token, plus attention's quadratic term:
     # per layer, Q@K^T and score@V cost 2 * 2 * n^2 * head_dim * heads, which
     # collapses to 4 * n^2 * hidden. Small at 1k tokens, material past 8k.
-    mlp_flops = 2.0 * model.effective_params_b * 1e9 * wl.prompt_tokens
-    attention_flops = 4.0 * model.layers * (wl.prompt_tokens ** 2) * model.hidden
+    # Cached prompt tokens skip prefill entirely; the uncached suffix still
+    # attends to the whole context n (the cached KV is read, not recomputed).
+    uncached_prompt = wl.prompt_tokens * (1.0 - effective_hit_rate)
+    mlp_flops = 2.0 * model.effective_params_b * 1e9 * uncached_prompt
+    attention_flops = 4.0 * model.layers * wl.prompt_tokens * uncached_prompt * model.hidden
     prefill_flops = mlp_flops + attention_flops
     prefill_seconds = prefill_flops / (flops * tp * opt.prefill_efficiency)
     ttft_base_ms = prefill_seconds * 1000.0
@@ -367,6 +426,7 @@ def estimate(plan: Plan) -> Estimate:
         headroom_vs_target=headroom,
         fits=fits,
         notes=notes,
+        prefix_cache=cache_info,
     )
 
 
@@ -394,6 +454,7 @@ def sweep(plan: Plan, tps: Optional[List[int]] = None) -> List[Estimate]:
                 slo=plan.slo,
                 workload=plan.workload,
                 options=plan.options,
+                prefix_cache=plan.prefix_cache,
                 source=plan.source,
             )
             try:

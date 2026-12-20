@@ -312,6 +312,41 @@ Fails when:
 - **Preemption is happening.** Swapped or preempted requests make occupancy
   oscillate; the number is still directionally right but noisy.
 
+### F15 — Prefix cache: hit rate, working set, and the cliff
+
+```
+uncached        = n × (1 − h_eff)
+mlp_flops       = 2 × P_a × 1e9 × uncached
+attention_flops = 4 × L × n × uncached × H
+pool_tokens     = (usable / kv_bytes_per_token) × kv_watermark
+h_eff           = h        if working_set ≤ pool_tokens
+                = h        if working_set is not declared (assumed)
+                = 0        if working_set > pool_tokens   (cliff)
+max_seqs        = (pool_tokens − working_set) / (uncached + o)
+```
+
+Source for the shape: AWS's prompt-caching write-up reports the cache as a step
+function, not a smooth curve — 99.4% hit rate while the prefix working set fits
+the KV pool, 24.9% as soon as one prefix does not fit, 0% beyond, with TTFT back
+at the cold-prefill level (~2,097 ms). Because the transition is a cliff, the
+estimator does not interpolate at the edge: a working set larger than the pool
+is estimated at `h = 0` and the plan says so.
+
+Why the uncached suffix still pays attention against the full `n`: the cached
+KV is read, not recomputed. Per layer `Q·Kᵀ` and `scores·V` cost `m × n` with
+`m = n(1 − h)`, while QKV projections and the FFN only run for `m` tokens.
+Decode (F6) is unchanged — every sequence reads its whole context KV per step.
+
+The memory term counts the shared working set once and only the uncached
+suffix plus the output per in-flight sequence:
+`working_set + c × (uncached + o) ≤ pool_tokens`. The peak-footprint caveat
+from F4 still applies to the per-sequence part.
+
+Assumption: `h` is the expected hit rate of an average request. Real traffic
+mixes hits and misses, and an SLO is about the tail; the miss path is the `h = 0`
+column of this formula. Treat `hit_rate` as a planning assumption and verify it
+against the gate.
+
 ## 3. Hardware constants
 
 All values are **dense** peaks. Vendor pages quote sparse numbers (usually 2×)
@@ -366,7 +401,7 @@ Ranked by how badly they can mislead a procurement decision.
 |---|---|---|---|
 | 1 | Efficiency factors are not calibrated for your engine/GPU | ±50% on TTFT/TPOT | Calibrate (see §4) |
 | 2 | Prefill estimate uses a linear queue term | Underestimates TTFT under bursty load | Use a simulator for burst analysis |
-| 3 | No chunked prefill, prefix caching or speculative decoding | Pessimistic if you use them | Model them by calibrating against the real config |
+| 3 | No chunked prefill or speculative decoding; prefix caching is a declared average hit rate, and a working set larger than the pool is estimated at h=0 | Pessimistic if you use them | Declare `prefix_cache`, calibrate; verify hit rate in production |
 | 4 | Activation/CUDA-graph memory collapsed into 2 GiB | Optimistic KV pool on long context or big batches | Raise `overhead_gb`, or read the engine's startup log |
 | 5 | MoE expert-parallel communication not modelled | Optimistic TTFT/TPOT for large MoE | Calibrate; treat as a lower bound |
 | 6 | Peak bandwidth, not achievable bandwidth | Handled by `decode_efficiency` | Keep it a fitted value |
@@ -442,6 +477,12 @@ If a number matters to a purchase, it must come from a measurement, not from
   — "computes event rates over time intervals weighted by interval duration",
   which is what makes those fields window-level rather than per-request
 - The Fréchet bounds on joint probability (standard result): P(A∩B) is between max(0, P(A)+P(B)−1) and min(P(A), P(B)) — used in F11.
+
+**Prefix caching**
+
+- [Prompt caching for LLMs on Amazon SageMaker AI](https://aws.amazon.com/blogs/machine-learning/how-to-use-prompt-caching-for-llms-on-amazon-sagemaker-ai/)
+  — the working-set cliff F15 relies on: 99.4% → 24.9% → 0% hit rate and a
+  return to cold-prefill TTFT as soon as the working set exceeds the KV pool.
 
 **Evidence and verification**
 

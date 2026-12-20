@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here.
 
+## [0.8.0] - 2026-12-20
+
+The cache is a cliff, not a slope.
+
+### Added
+
+- `prefix_cache` block in `plan`: `hit_rate` (required, in `[0, 1)`) and
+  `working_set_tokens` (optional). Cached prompt tokens skip prefill; the
+  uncached suffix still attends over the whole context. The shared working set
+  is counted once, and each active sequence only pays for `uncached + output`.
+- Working-set cliff: if `working_set_tokens` exceeds the KV pool at
+  `kv_watermark`, the plan falls back to `hit_rate = 0` (cold prefill), keeps
+  the original accounting, sets `prefix_cache.fits = false`, and adds a
+  `prefix cache cliff` note. When `working_set_tokens` is omitted, `fits` is
+  `null` and a note says the pool fit was not checked.
+- `prefix_cache` object in `plan --json`, and a `## Prefix cache` section in
+  the Markdown plan.
+- `examples/qwen3-32b-h100-prefix-cache.yaml`,
+  `examples/reports/plan-prefix-cache.md` and `tests/test_cache.py` (11 tests).
+
+### Changed
+
+- `plan --json` now always has a `prefix_cache` key (`null` when unset).
+- `sweep` carries the plan's `prefix_cache` block into every precision/TP
+  variant.
+
 ## [0.7.0] - 2026-12-20
 
 What was running is part of the evidence.
