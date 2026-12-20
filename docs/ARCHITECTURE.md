@@ -71,6 +71,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `observe.py` | Live metrics + a plan → `Observation`, then `Check`s against what was promised | Read files itself (cli does), or re-implement engine internals |
 | `headroom.py` | "How much is left now": KV occupancy → remaining concurrency, verdict | Guess when the service is idle or the gauge is missing |
 | `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
+| `readback.py` | `declared` vs `observed` server fields → `FieldCheck`s; spelling-only normalization | Compare non-scalar values; decide the verdict |
 | `baseline.py` | Persisting `BenchResult` rows, reading the latest by name, reading a name's history | Interpret metrics |
 | `gate.py` | The verdict for two runs: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files, argparse or history |
 | `trend.py` | The verdict for a sequence: consecutive-step counting, per-metric budgets, `creep`/`stable`/`improving`/`insufficient` | Read files, know about plans or SLOs, decide severity for a single step |
@@ -78,7 +79,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
 
 Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
-bench, gate, baseline, trend, metrics, observe, headroom, report}`. `metrics` imports
+bench, gate, baseline, trend, metrics, observe, headroom, readback, report}`. `metrics` imports
 nothing from the package, so it can be tested against raw text. `trend` imports `bench` only, so it can
 be tested with plain objects. `estimator` imports `schema` and `catalog`.
 Nothing imports `cli`.
@@ -112,11 +113,16 @@ parse candidate ┘      value = metrics()[key] (or extra[...] for cost)
                        delta = (cand − base) / base
                        ci    = bootstrap over raw samples at p95 (if ≥20 samples)
                        severity = _judge(delta, direction, threshold, ci)
+                   readback (optional): declared vs observed, caps PASS at WARN
                    any FAIL → FAIL (exit 1)
                    any WARN → WARN (exit 0)
                    all missing → WARN
                    else → PASS
 ```
+
+The readback step is applied after the metric verdict and can only *lower* a
+PASS to WARN: a declared server field that `observed` does not confirm means
+the benchmark judged another configuration, not that the change regressed.
 
 `_judge` is three-band and directional:
 
@@ -234,6 +240,12 @@ These hold everywhere and are the things to check when changing code:
    reasons and prints the detected layout on both sides. A verdict whose inputs
    were guessed by field name must not look like one whose inputs were read
    from a known schema.
+14. **What was running is part of the evidence.** When `gate --readback` is
+   given, every declared server field must be confirmed by `observed`, and the
+   candidate benchmark's model must match `observed.model` when both exist. A
+   mismatch or an unobserved field caps the verdict at WARN; it never fails a
+   release, because a wrong claim is not a regression. The report always states
+   the readback status — `not provided` is printed, not omitted.
 
 ## 5. Extension points
 

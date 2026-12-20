@@ -144,6 +144,9 @@ If the fit is bad after this, the model is missing an effect (see
 | `parse note (...): no p95` | the source stops below p95; no value is reported rather than extrapolated |
 | `parse note (...): unit ... not recognized` | the declared unit is not in the known set, so the value was dropped instead of assumed to be ms |
 | `layouts differ (vllm vs aiperf)` | the two sides were measured by different tools; the verdict is capped at WARN |
+| `readback mismatch: ...` | a declared server field is not what `observed` reports; the verdict is capped at WARN |
+| `readback could not confirm ...` | `observed` has no such field, so the declared value cannot be confirmed |
+| `readback file not found` / `is not valid JSON` | `--readback` path is wrong or the file is malformed |
 
 ### Benchmark layouts
 
@@ -156,3 +159,58 @@ detected next to each file, so a surprising number can be traced to how it was
 read. GuideLLM's throughput fields are window-level rates, not per-request
 rates (F14 explains why). See F14 in [REFERENCES.md](REFERENCES.md) for the
 field and unit table.
+
+### Readback file (`gate --readback`)
+
+A small JSON captured from the server the candidate benchmark ran against. It
+says what the change declared (`declared`) next to what the server reported
+(`observed`); the gate requires every declared key to be confirmed.
+
+```json
+{
+  "declared": {
+    "engine": "vllm",
+    "engine_version": "0.31.0",
+    "model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8",
+    "max_model_len": 32768,
+    "kv_cache_dtype": "fp8"
+  },
+  "observed": {
+    "engine": "vllm",
+    "engine_version": "v0.31.0",
+    "model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8",
+    "max_model_len": 32768,
+    "kv_cache_dtype": "auto"
+  }
+}
+```
+
+| part | type | required | notes |
+|---|---|---|---|
+| `declared` | object (non-empty) | yes | The fields this change claims to be testing. Only scalar values are accepted. |
+| `observed` | object (non-empty) | yes | What the server reported back. Extra fields are fine and ignored; only `declared` keys are checked. |
+
+Each `declared` key becomes one check:
+
+| status | meaning | effect |
+|---|---|---|
+| `matched` | `observed` has the same value | row ok |
+| `mismatched` | `observed` has a different value | caps PASS at WARN, reason names the field |
+| `unobserved` | `observed` has no such key (or it is null) | caps PASS at WARN, reason names the field |
+
+Comparison forgives spelling, not values: numbers compare numerically
+(`32768 == 32768.0`); strings ignore case and surrounding whitespace; `model`
+drops the org prefix (`Qwen/Qwen3-32B` equals `Qwen3-32B`); `engine_version`
+drops a leading `v`. A mapping or list inside `declared` / `observed` is an
+input error (exit 2), not a guess.
+
+One extra check is added automatically: when the candidate benchmark file names
+a `model` and `observed` has a `model`, the two must agree — a readback captured
+from a different server is caught. When the benchmark file has no model (some
+AIPerf exports), the check is skipped.
+
+A readback problem never produces FAIL and never changes the exit code: a wrong
+claim is not a regression, it is evidence that the verdict is about another
+configuration. The gate report always prints a `readback:` line — `not
+provided` when the flag was not used. The JSON output carries the same under
+`"readback"` (`null` when not provided).

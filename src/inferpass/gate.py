@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from .bench import BenchResult
+from .readback import MISMATCHED, UNOBSERVED, Readback
 
 METRICS = [
     # (key, label, direction, default threshold %)
@@ -77,6 +78,7 @@ class GateResult:
     reasons: List[str] = field(default_factory=list)
     baseline_layout: str = "generic"
     candidate_layout: str = "generic"
+    readback: Optional[Readback] = None
 
     @property
     def exit_code(self) -> int:
@@ -93,6 +95,7 @@ class GateResult:
                 "candidate": self.candidate_layout,
             },
             "checks": [c.to_dict() for c in self.checks],
+            "readback": self.readback.to_dict() if self.readback is not None else None,
             "reasons": self.reasons,
         }
 
@@ -190,6 +193,7 @@ def compare(
     candidate: BenchResult,
     latency_threshold_pct: float = 10.0,
     throughput_threshold_pct: float = 5.0,
+    readback: Optional[Readback] = None,
 ) -> GateResult:
     checks: List[Check] = []
     reasons: List[str] = []
@@ -285,6 +289,27 @@ def compare(
             "rather than the change — run the same tool on both sides"
         )
 
+    # What was actually running is part of the evidence, for the same reason the
+    # parser layout is: a clean PASS from a server that did not receive the
+    # declared change is a statement about something else. Not a regression —
+    # so it caps at WARN, never FAIL.
+    if readback is not None:
+        readback = readback.with_benchmark_model(candidate.model)
+        for field in readback.checks:
+            if field.status == MISMATCHED:
+                reasons.append(
+                    f"readback mismatch: {field.key} declared {field.declared!r}, "
+                    f"server reported {field.observed!r} — this run is not testing "
+                    "what was declared"
+                )
+            elif field.status == UNOBSERVED:
+                reasons.append(
+                    f"readback could not confirm {field.key}: not reported by the "
+                    "server"
+                )
+        if verdict == "PASS" and not readback.verified:
+            verdict = "WARN"
+
     note_sides: Dict[str, List[str]] = {}
     for side, parsed in (("baseline", baseline), ("candidate", candidate)):
         for note in parsed.notes:
@@ -301,4 +326,5 @@ def compare(
         reasons=reasons,
         baseline_layout=baseline.layout,
         candidate_layout=candidate.layout,
+        readback=readback,
     )

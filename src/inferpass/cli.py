@@ -37,6 +37,7 @@ from .observe import (
     observe as measure,
     read as read_metrics,
 )
+from .readback import parse as parse_readback
 from .report import (
     render_gate,
     render_headroom,
@@ -127,11 +128,21 @@ def cmd_gate(args: argparse.Namespace) -> int:
     except json.JSONDecodeError as exc:
         _die(f"benchmark file is not valid JSON: {exc}")
 
+    readback = None
+    if args.readback:
+        try:
+            readback = parse_readback(args.readback)
+        except FileNotFoundError as exc:
+            _die(f"readback file not found: {exc.filename}")
+        except ValueError as exc:
+            _die(str(exc))
+
     result = compare(
         base,
         cand,
         latency_threshold_pct=args.latency_threshold,
         throughput_threshold_pct=args.throughput_threshold,
+        readback=readback,
     )
     _emit(render_gate(result), args.output, result.to_dict(), args.json)
     return result.exit_code
@@ -340,6 +351,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=5.0,
         help="allowed throughput regression in percent (default: 5)",
+    )
+    p_gate.add_argument(
+        "--readback",
+        help="JSON with declared/observed server config; caps PASS at WARN when "
+        "a declared field is not confirmed (see docs/CONFIGURATION.md)",
     )
     p_gate.add_argument("--db", default=baseline_store.DEFAULT_DB, help="baseline database")
     p_gate.add_argument("-o", "--output", help="write Markdown report to this path")

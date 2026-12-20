@@ -72,6 +72,60 @@ market as of 2026-12, and (5) is the hardest for the others to copy: a tool that
 only ever sees two files has no history to reason about, and asking users to
 upload their whole release history is a different product.
 
+## 2026-12 re-check: what changed
+
+A second survey of the public landscape, 2026-12-20. The three-layer verdict
+did not change; two neighbours appeared in the decision layer and the estimation
+layer got more crowded.
+
+- **New neighbour: Metria** (PyPI). Checks requested → resolved → observed
+  configuration and exits non-zero on mismatch; keeps an evidence directory;
+  recipe profiles for vLLM flags, FP8 KV cache, llama.cpp. Closest thing to
+  inferpass on the market. Overlap: "is this the configuration that actually
+  ran". Difference: Metria drives a library of recipes; inferpass judges the
+  benchmark files a team already ran, plus a stored baseline and a drift
+  history. It has no baseline store and no cross-run comparison.
+- **New neighbour: llmprobe** (npm, 2026-12-18). An engine-conformance gate
+  (KLD over a fixed suite) with a CI exit code — it gates whether an engine is
+  correct, not whether a change is a regression. Different question.
+- **Estimation is more saturated.** `inference-fleet-sim` (2026-03) adds M/G/c
+  and discrete-event simulation with P99 TTFT SLOs and power curtailment. This
+  is the fourth capacity workbench after llm-d-planner, LLMcalc, llmfit and
+  vLLM Fleet Sim; confirms "do not invest in a better planner".
+- **Engines are making upgrades an explicit goal.** SGLang v1.0 (2026-12-04)
+  says compatibility and predictable upgrades take priority. vLLM's metrics
+  docs now separate `inter_token_latency_seconds` from request-level TPOT — the
+  same distinction F14 already makes. Dynamo 1.8 puts the engine in a sidecar.
+- **Routing / control plane absorbed SLO and capacity.** llm-d v0.8 ("from
+  platform to control plane": Flow Control GA, Workload Variant Autoscaler
+  CRD), GAIE SLO-aware routing, SageMaker HyperPod Inference Gateway (scoring
+  endpoints on KV use, queue depth, prefix-cache hit rate), and a Kubernetes AI
+  Gateway WG. Still a different layer: they route by the SLO, they do not give
+  an exit code for a release.
+- **Cost methodology got challenged.** *Beyond Per-Token Pricing* (2026-06):
+  every public calculator treats GPU utilization as a fixed input; on the same
+  H100 effective $/M output tokens spans $0.21–$15.25 (2.5–24× at 1–10 rps,
+  36.3× near idle); they ship vllm-cost-meter. unalloc: "token counts are a
+  pricing choice, not a measurement". Implication: a $/M number without its
+  assumed utilization is an estimate of an estimate — our plan already labels
+  the target_qps and says "estimate only".
+- **Replay methodology moved.** XPerf: the same prompt and seed gives agent
+  call counts differing by 12.9 on average (76%), p95 latency 30% apart across
+  runs. GPU Smith: most replay losses come from the harness (synthetic prompts
+  lose prefix sharing, Poisson re-timing loses burstiness). SemiAnalysis
+  AgentX replays Claude Code sessions (median input 140k, 99.2% cache-hit
+  roofline). This is backlog item 3 (workload representativeness), not a
+  0.7.0 change.
+- **Prefix cache is a cliff.** AWS (2026-12-07): 99.4% hit rate while the
+  working set fits the KV pool, 24.9% one prefix past it, 0% beyond, TTFT back
+  at cold-prefill level. Backs the 0.8.0 `cache` block in `plan`.
+- **Observability standard is still moving** (OTel GenAI semconv v0.1.0, all
+  281 definitions Development; Anthropic OTel tracing GA). One more reason not
+  to build a telemetry product on top of it.
+
+New watch item for the stop list: if Metria adds "compare two benchmark files
+with thresholds and a history", it reaches the same layer.
+
 ## When this project should stop
 
 Honest shutdown conditions. If any of these happens, the reason to exist is gone:

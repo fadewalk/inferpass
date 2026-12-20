@@ -1,7 +1,8 @@
 # inferpass gate — FAIL
 
-- baseline: `examples/bench-baseline.json`
-- candidate: `examples/bench-candidate-fail.json`
+- baseline: `examples/bench-baseline.json` (vllm)
+- candidate: `examples/bench-candidate-fail.json` (vllm)
+- readback: not provided (the verdict is about the benchmark files as given)
 - exit code: `1`
 
 | metric | baseline | candidate | delta | threshold | 95% CI | verdict |

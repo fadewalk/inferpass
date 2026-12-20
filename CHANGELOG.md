@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented here.
 
+## [0.7.0] - 2026-12-20
+
+What was running is part of the evidence.
+
+### Added
+
+- `gate --readback FILE`: a small JSON with `declared` and `observed` server
+  fields. Every declared key must be confirmed by `observed`; a mismatched value
+  or a key the server did not report caps the verdict at WARN and names the
+  field. The file is not a collector — it is what `curl /v1/models`, `/metrics`
+  labels and `vllm --version` already give you.
+- The candidate benchmark's `model` is cross-checked against `observed.model`
+  when both exist: a readback captured from another server is caught.
+- The gate report always states its readback status (`not provided` included),
+  the same way it prints the detected layout.
+- `examples/readback-match.json` and `examples/readback-mismatch.json`.
+
+### Notes
+
+- A readback mismatch never produces FAIL. A wrong claim is not a regression;
+  it is evidence that the verdict is about something else. Exit codes unchanged.
+- Normalization is limited to spelling: numbers compare numerically, strings
+  case-insensitively, `model` ignores the org prefix, `engine_version` ignores
+  a leading `v`.
+
 ## [0.6.2] - 2026-12-14
 
 A metric measured on one side only is not a pass.

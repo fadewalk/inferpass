@@ -306,11 +306,32 @@ def render_gate(result: GateResult) -> str:
             ]
         )
 
+    if result.readback is None:
+        readback_line = "- readback: not provided (the verdict is about the benchmark files as given)"
+    else:
+        rb = result.readback
+        matched = sum(1 for c in rb.checks if c.status == "matched")
+        readback_line = (
+            f"- readback: `{rb.source_file}` — {matched}/{len(rb.checks)} fields matched"
+        )
+        problems = [c for c in rb.checks if c.status != "matched"]
+        if problems:
+            details = []
+            for c in problems:
+                if c.status == "mismatched":
+                    details.append(
+                        f"{c.key}: declared {c.declared!r} / observed {c.observed!r}"
+                    )
+                else:
+                    details.append(f"{c.key}: not observed")
+            readback_line += " — " + "; ".join(details)
+
     lines = [
         f"# inferpass gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
         "",
         f"- baseline: `{result.baseline_file}` ({result.baseline_layout})",
         f"- candidate: `{result.candidate_file}` ({result.candidate_layout})",
+        readback_line,
         f"- exit code: `{result.exit_code}`",
         "",
         _table(

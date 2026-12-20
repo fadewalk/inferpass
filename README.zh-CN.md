@@ -108,6 +108,21 @@ PASS/WARN 退出 `0`，FAIL 退出 `1`，可以直接接流水线：
 
 一对真实 vLLM 数据只因为 goodput 被拦下（吞吐和 TPOT 都没动，TTFT 只是 WARN），见 `examples/reports/gate.md`。
 
+### 跑起来的，是不是你以为的那份配置？
+
+门禁比较的是两份 benchmark 文件，而这两份文件描述的都是“当时真正在跑的东西”。有些开关会悄悄回退——在不支持的版本上要 FP8 KV cache、选项改名、benchmark 打到旧副本上——然后一个干净的 PASS 回答的是另一个问题。
+
+用 `--readback` 传一份从候选 benchmark 所打的那台服务上抓回来的小 JSON：
+
+```json
+{
+  "declared": {"model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8", "kv_cache_dtype": "fp8", "prefix_caching": true},
+  "observed": {"model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8", "kv_cache_dtype": "auto"}
+}
+```
+
+`declared` 里的每个字段都必须被 `observed` 确认。值不一致、或者服务没报这个字段，会把判定压到 WARN 并点名是哪个字段——`examples/readback-mismatch.json` 就是那个 `fp8` → `auto` 的回退，报告里写 `kv_cache_dtype: declared 'fp8' / observed 'auto'`。它不会把 PASS 变成 FAIL：声明说错了不是回归，是验证判定的对象错了。报告里总会写明这次有没有 readback；渲染出来的 WARN 见 `examples/reports/gate-readback.md`。
+
 ## 三、抓住门禁看不见的缓慢漂移
 
 门禁比的是两次运行。真正更难发现的失败是：连续五次发布，每次慢 3%。每一次都过闸，到第六次延迟预算已经少了 16%。
@@ -207,6 +222,7 @@ inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
 - [x] `observe` — 用 `/metrics` 快照核对当初的预测
 - [x] `headroom` — 从 KV 占用算出剩余并发
 - [x] vLLM / AIPerf / GuideLLM 各自的布局读取器，单位从文件读而不是假设
+- [x] `gate --readback` — 声明的服务端配置 vs 实际观测；不一致把 PASS 压到 WARN
 - [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] `headroom` exporter — 同一个数字做成 Prometheus gauge，供 HPA 使用
 - [ ] GitHub Action + PR 评论

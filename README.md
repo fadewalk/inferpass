@@ -135,6 +135,31 @@ falls is the signature of a tail that quietly left the SLO.
 
 A real vLLM pair that fails on goodput alone — throughput and TPOT flat, TTFT only WARN — is in `examples/reports/gate.md`.
 
+### Was this the configuration that actually ran?
+
+A gate compares two benchmark files, and both describe whatever was running. A
+flag can fall back silently — an FP8 KV-cache request on a version that does
+not support it, an option renamed between releases, a benchmark pointed at the
+old replica — and a clean PASS then answers the wrong question.
+
+Pass `--readback` with a small JSON captured from the server the candidate ran
+against:
+
+```json
+{
+  "declared": {"model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8", "kv_cache_dtype": "fp8", "prefix_caching": true},
+  "observed": {"model": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8", "kv_cache_dtype": "auto"}
+}
+```
+
+Every declared field must be confirmed by `observed`. A mismatched value or a
+field the server did not report caps the verdict at WARN and names it —
+`examples/readback-mismatch.json` is that `fp8` → `auto` fallback, and the gate
+prints `kv_cache_dtype: declared 'fp8' / observed 'auto'`. It never turns a PASS
+into FAIL: a wrong claim is not a regression, it is evidence the verdict is
+about something else. The report always says whether a readback was provided;
+`examples/reports/gate-readback.md` is the rendered WARN.
+
 ## 3. Catch the drift the gate misses
 
 A gate compares two runs. The failure mode that hurts more is five releases,
@@ -253,6 +278,8 @@ capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
 - [x] `headroom` — remaining concurrency from KV occupancy
 - [x] Layout-specific readers for vLLM, AIPerf and GuideLLM, with units read
       from the file instead of assumed
+- [x] `gate --readback` — declared vs observed server config; a mismatch caps PASS
+      at WARN
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
 - [ ] `headroom` exporter — the same number as a Prometheus gauge, for HPA
 - [ ] GitHub Action with PR comment

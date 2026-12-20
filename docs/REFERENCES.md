@@ -443,6 +443,16 @@ If a number matters to a purchase, it must come from a measurement, not from
   which is what makes those fields window-level rather than per-request
 - The Fréchet bounds on joint probability (standard result): P(A∩B) is between max(0, P(A)+P(B)−1) and min(P(A), P(B)) — used in F11.
 
+**Evidence and verification**
+
+- [Metria](https://pypi.org/project/metria/) — an inference-change verifier that
+  checks requested → resolved → observed configuration and keeps an evidence
+  directory. The 0.7.0 readback follows the same question ("was this the
+  configuration that actually ran?") in a lighter form: one JSON, no recipes.
+- [llmprobe](https://www.npmjs.com/package/llmprobe) — an engine-conformance
+  gate (KLD) with a CI exit code; a gate on the engine's correctness rather
+  than on a performance delta.
+
 **Hardware**
 
 - [NVIDIA H100 product page](https://www.nvidia.com/en-us/data-center/h100/)
@@ -461,3 +471,19 @@ The competitor claims in [LANDSCAPE.md](LANDSCAPE.md) come from:
 - <https://crates.io/crates/llmfit/0.9.35>
 - <https://vllm-sr.ai/docs/fleet-sim/use-cases/>
 - <https://machine.dev/docs/use-cases/language-model-arena/>
+- <https://pypi.org/project/metria/>
+- <https://www.npmjs.com/package/llmprobe>
+- <https://arxiv.org/html/2606.11690>
+- <https://timurista.github.io/unalloc/paper/unalloc-case-studies.pdf>
+- <https://aws.amazon.com/blogs/machine-learning/how-to-use-prompt-caching-for-llms-on-amazon-sagemaker-ai/>
+- <https://www.lmsys.org/blog/2026-12-04-sglang-v1>
+- <https://llm-d.ai/blog/llm-d-v0.8-from-platform-to-control-plane>
+- <https://developer.nvidia.com/blog/run-any-inference-engine-in-its-own-container-with-a-more-modular-dynamo/>
+- <https://aws.amazon.com/blogs/machine-learning/introducing-amazon-sagemaker-hyperpod-inference-gateway/>
+- <https://inferencex.semianalysis.com/blog/ultra-high-interactivity-on-nvidia>
+- <https://platformxlab.github.io/papers/agentic-bench.pdf>
+- <https://gpusmith.com/articles/en/pdfs/llm-workload-trace-selection-replay-loss-matrix.pdf>
+- <https://arxiv.org/html/2603.16054>
+- <https://docs.vllm.ai/en/latest/design/metrics/>
+- <https://www.issoh.co.jp/tech/details/17007/>
+- <https://greptime.com/blogs/2026-05-09-opentelemetry-genai-semantic-conventions>
