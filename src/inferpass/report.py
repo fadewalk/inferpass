@@ -369,12 +369,34 @@ def render_gate(result: GateResult) -> str:
                     details.append(f"{c.key}: not observed")
             readback_line += " — " + "; ".join(details)
 
+    if result.traffic is None:
+        traffic_line = "- traffic: not provided (the verdict is about the benchmark's own workload)"
+    else:
+        tc = result.traffic
+        matched = sum(1 for c in tc.checks if c.status == "matched")
+        traffic_line = (
+            f"- traffic: `{tc.source_file}` — {matched}/{len(tc.checks)} shapes matched"
+        )
+        problems = [c for c in tc.checks if c.status != "matched"]
+        if problems:
+            details = []
+            for c in problems:
+                if c.status == "unmeasured":
+                    details.append(f"{c.key}: not measured on both sides")
+                else:
+                    details.append(
+                        f"{c.key}: benchmark {c.benchmark_mean:,.0f} vs production p50 "
+                        f"{c.production_p50:,.0f} ({c.ratio:.2f}×)"
+                    )
+            traffic_line += " — " + "; ".join(details)
+
     lines = [
         f"# inferpass gate — {VERDICT_BADGE.get(result.verdict, result.verdict)}",
         "",
         f"- baseline: `{result.baseline_file}` ({result.baseline_layout})",
         f"- candidate: `{result.candidate_file}` ({result.candidate_layout})",
         readback_line,
+        traffic_line,
         f"- exit code: `{result.exit_code}`",
         "",
         _table(

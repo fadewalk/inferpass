@@ -3,6 +3,7 @@
 - baseline: `examples/bench-vllm-real.json` (vllm)
 - candidate: `examples/bench-vllm-candidate.json` (vllm)
 - readback: not provided (the verdict is about the benchmark files as given)
+- traffic: not provided (the verdict is about the benchmark's own workload)
 - exit code: `1`
 
 | metric | baseline | candidate | delta | threshold | 95% CI | verdict |

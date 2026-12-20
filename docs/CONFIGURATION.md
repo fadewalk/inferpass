@@ -191,6 +191,7 @@ If the fit is bad after this, the model is missing an effect (see
 | `readback mismatch: ...` | a declared server field is not what `observed` reports; the verdict is capped at WARN |
 | `readback could not confirm ...` | `observed` has no such field, so the declared value cannot be confirmed |
 | `readback file not found` / `is not valid JSON` | `--readback` path is wrong or the file is malformed |
+| `traffic snapshot not found` | `--traffic` path is wrong |
 
 ### Benchmark layouts
 
@@ -258,3 +259,42 @@ claim is not a regression, it is evidence that the verdict is about another
 configuration. The gate report always prints a `readback:` line — `not
 provided` when the flag was not used. The JSON output carries the same under
 `"readback"` (`null` when not provided).
+
+### Traffic shape (`gate --traffic`)
+
+`gate --traffic SNAPSHOT` checks whether the candidate benchmark was shaped
+like production. `SNAPSHOT` is a Prometheus text `/metrics` capture from the
+serving deployment (the same file `observe` reads). Only two histograms are
+used:
+
+| histogram | read as |
+|---|---|
+| `vllm:request_prompt_tokens` | production prompt tokens: p50 and p95 via `histogram_quantile` interpolation |
+| `vllm:request_generation_tokens` | production output tokens: p50 and p95 |
+
+The benchmark side is the mean prompt and output length over completed
+requests: `total_input / completed` and `total_output / completed` from
+`vllm bench serve --save-result`. Tools that do not report per-request token
+counts (GuideLLM, AIPerf) leave the shape unmeasured for now.
+
+Each dimension is `matched` when the benchmark mean lies within a factor of 2
+of the production p50 (`[0.5×, 2×]`); otherwise `shorter` or `longer`.
+
+| status | meaning | effect |
+|---|---|---|
+| `matched` | benchmark mean within 2× of production p50 | ok |
+| `shorter` / `longer` | benchmark mean below 0.5× or above 2× production p50 | caps PASS at WARN; the reason names the dimension and the ratio |
+| `unmeasured` | benchmark has no token counts, or the snapshot has no histogram | caps PASS at WARN; the reason says which side is missing |
+
+A mismatch never fails a release: the benchmark is not wrong, it is answering
+about a different workload. Like `--readback`, the check only lowers PASS to
+WARN and never changes the exit code. The p95 is carried in the JSON beside
+p50 for context but is not gated.
+
+If the snapshot has several series for a histogram (more than one
+`model_name`), buckets are summed and the JSON notes say so — take the snapshot
+from a single model for an exact comparison.
+
+See `examples/metrics-traffic.txt` and `examples/reports/gate-traffic.md`
+(benchmark prompt 1,024 vs production p50 1,621: matched; benchmark output
+1,024 vs production p50 372: 2.75× longer → WARN).

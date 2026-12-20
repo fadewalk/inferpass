@@ -16,6 +16,9 @@ from typing import Any, Dict, List, Optional
 
 from .bench import BenchResult
 from .readback import MISMATCHED, UNOBSERVED, Readback
+from .workload import TrafficComparison, TrafficShape
+from .workload import compare as compare_traffic
+from .workload import describe as describe_traffic
 
 METRICS = [
     # (key, label, direction, default threshold %)
@@ -79,6 +82,7 @@ class GateResult:
     baseline_layout: str = "generic"
     candidate_layout: str = "generic"
     readback: Optional[Readback] = None
+    traffic: Optional[TrafficComparison] = None
 
     @property
     def exit_code(self) -> int:
@@ -96,6 +100,7 @@ class GateResult:
             },
             "checks": [c.to_dict() for c in self.checks],
             "readback": self.readback.to_dict() if self.readback is not None else None,
+            "traffic": self.traffic.to_dict() if self.traffic is not None else None,
             "reasons": self.reasons,
         }
 
@@ -194,6 +199,7 @@ def compare(
     latency_threshold_pct: float = 10.0,
     throughput_threshold_pct: float = 5.0,
     readback: Optional[Readback] = None,
+    traffic: Optional[TrafficShape] = None,
 ) -> GateResult:
     checks: List[Check] = []
     reasons: List[str] = []
@@ -310,6 +316,18 @@ def compare(
         if verdict == "PASS" and not readback.verified:
             verdict = "WARN"
 
+    # Workload representativeness, for the same reason: a clean PASS measured on
+    # prompts that are not shaped like production is a statement about the
+    # benchmark, not about production. Still caps at WARN, never FAIL.
+    traffic_result: Optional[TrafficComparison] = None
+    if traffic is not None:
+        traffic_result = compare_traffic(candidate, traffic)
+        for check in traffic_result.checks:
+            if not check.ok:
+                reasons.append(describe_traffic(check))
+        if verdict == "PASS" and not traffic_result.verified:
+            verdict = "WARN"
+
     note_sides: Dict[str, List[str]] = {}
     for side, parsed in (("baseline", baseline), ("candidate", candidate)):
         for note in parsed.notes:
@@ -327,4 +345,5 @@ def compare(
         baseline_layout=baseline.layout,
         candidate_layout=candidate.layout,
         readback=readback,
+        traffic=traffic_result,
     )

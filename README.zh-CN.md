@@ -125,6 +125,19 @@ PASS/WARN 退出 `0`，FAIL 退出 `1`，可以直接接流水线：
 
 `declared` 里的每个字段都必须被 `observed` 确认。值不一致、或者服务没报这个字段，会把判定压到 WARN 并点名是哪个字段——`examples/readback-mismatch.json` 就是那个 `fp8` → `auto` 的回退，报告里写 `kv_cache_dtype: declared 'fp8' / observed 'auto'`。它不会把 PASS 变成 FAIL：声明说错了不是回归，是验证判定的对象错了。报告里总会写明这次有没有 readback；渲染出来的 WARN 见 `examples/reports/gate-readback.md`。
 
+### 这份 benchmark 长得像生产流量吗？
+
+benchmark 说明的是改动在“它跑的那个负载”上表现如何。如果它跑的是 1,024 token 的 prompt，而生产的中位请求是 4,096 token，那么一个干净的 PASS 只是关于 benchmark 的结论，不是关于生产的结论。
+
+`--traffic` 接收生产环境的 Prometheus `/metrics` 快照，用其中的 prompt / 生成长度直方图对比 benchmark 的平均长度（vLLM 的 `total_input` / `total_output` 除以 `completed`）：
+
+```bash
+inferpass gate --baseline-name qwen3-32b-h100 --candidate cand.json \
+  --traffic prod-metrics.txt
+```
+
+示例快照是一个长 prompt、短回答的服务（p50：prompt 1,621 token，输出 372 token）。`examples/bench-vllm-real.json`（1,024 进 / 1,024 出）的 prompt 长度匹配，但输出是生产 p50 的 2.75 倍，于是判定被压到 WARN 并写明原因，渲染结果见 `examples/reports/gate-traffic.md`。任一维度偏离生产 p50 超过 2 倍、或两侧中有一侧测不到，都会把 PASS 压到 WARN，不会把 PASS 变成 FAIL。
+
 ## 三、抓住门禁看不见的缓慢漂移
 
 门禁比的是两次运行。真正更难发现的失败是：连续五次发布，每次慢 3%。每一次都过闸，到第六次延迟预算已经少了 16%。
@@ -226,6 +239,7 @@ inferpass headroom -f examples/qwen3-32b-h100.yaml --metrics snap.txt
 - [x] vLLM / AIPerf / GuideLLM 各自的布局读取器，单位从文件读而不是假设
 - [x] `gate --readback` — 声明的服务端配置 vs 实际观测；不一致把 PASS 压到 WARN
 - [x] `plan` 的 `prefix_cache` — 缓存 prefill、工作集断崖判定
+- [x] `gate --traffic` — 生产 prompt / 输出长度直方图对比 benchmark 形态
 - [ ] `gate --plan` — 阈值从 plan 文件继承，不再靠命令行参数
 - [ ] `headroom` exporter — 同一个数字做成 Prometheus gauge，供 HPA 使用
 - [ ] GitHub Action + PR 评论

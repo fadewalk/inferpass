@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here.
 
+## [0.9.0] - 2026-12-20
+
+Was this benchmark shaped like production?
+
+### Added
+
+- `gate --traffic SNAPSHOT`: reads `vllm:request_prompt_tokens` and
+  `vllm:request_generation_tokens` histograms from a Prometheus `/metrics`
+  snapshot and compares their p50 with the candidate benchmark's mean prompt
+  and output lengths (`total_input / completed`, `total_output / completed`).
+  A dimension shorter or longer than 2× the production p50 — or one that could
+  not be measured on both sides — caps PASS at WARN and is named in the
+  reasons. Exit codes unchanged.
+- `workload.py`: snapshot parsing (`parse`), comparison (`compare`) and reason
+  text (`describe`). When a histogram has several series (several `model_name`
+  values), buckets are summed and a note says so.
+- `bench.py` records `prompt_tokens_mean` and `output_tokens_mean` in
+  `BenchResult.extra` for vLLM results (persisted with stored baselines).
+- `examples/metrics-traffic.txt`, `examples/reports/gate-traffic.md` and
+  `tests/test_workload.py` (12 tests).
+
+### Changed
+
+- Every gate report now prints a `traffic:` line — `not provided` when the
+  flag is not used.
+- `gate` JSON output gains a `traffic` key (`null` when not provided).
+
 ## [0.8.0] - 2026-12-20
 
 The cache is a cliff, not a slope.

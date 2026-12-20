@@ -3,6 +3,7 @@
 - baseline: `examples/bench-vllm-real.json` (vllm)
 - candidate: `examples/bench-vllm-real.json` (vllm)
 - readback: `examples/readback-mismatch.json` — 5/7 fields matched — kv_cache_dtype: declared 'fp8' / observed 'auto'; prefix_caching: not observed
+- traffic: not provided (the verdict is about the benchmark's own workload)
 - exit code: `0`
 
 | metric | baseline | candidate | delta | threshold | 95% CI | verdict |

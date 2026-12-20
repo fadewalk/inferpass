@@ -347,6 +347,43 @@ mixes hits and misses, and an SLO is about the tail; the miss path is the `h = 0
 column of this formula. Treat `hit_rate` as a planning assumption and verify it
 against the gate.
 
+### F16 — Workload representativeness
+
+```
+bench_prompt_mean = total_input  / completed        (vLLM bench serve JSON)
+bench_output_mean = total_output / completed
+prod_prompt_p50   = histogram_quantile(0.5,  vllm:request_prompt_tokens)
+prod_output_p50   = histogram_quantile(0.5,  vllm:request_generation_tokens)
+ratio             = bench_mean / prod_p50
+matched  iff  1 / factor ≤ ratio ≤ factor           (factor = 2)
+```
+
+Why these histograms: vLLM exposes `vllm:request_prompt_tokens` ("Histogram of
+input prompt token counts") and `vllm:request_generation_tokens` ("Histogram of
+generation token counts") as request-level metrics, precisely the "characteristics
+(size and timing) of individual requests" category. The same `histogram_quantile`
+interpolation as F10 applies; bucket bounds are token counts, not seconds.
+
+Why compare the mean against p50: the benchmark reports a total and a count, so
+the only shape it can give is the mean; production is summarised by its median
+request, which is what the mean approximates when the distribution is not
+skewed. The factor of 2 band is a flag, not a test: it catches "the benchmark
+ran 1k prompts while production's median is 4k", not a 10% difference. It is
+deliberately coarse because the decision it changes is a WARN, never a FAIL.
+
+Why it matters: prefill FLOPs scale linearly with prompt tokens for the MLP and
+quadratically for attention (F5), and decode time scales with output length
+(F6), so a benchmark whose shape differs from production measures a different
+operating point. Replay studies make the same point from the other side: small
+changes in how a workload is generated move agent benchmark results by a large
+fraction (XPerf), and synthetic prompts without production prefix sharing lose
+the cache behaviour production has (GPU Smith trace loss matrix).
+
+Limits: the mean hides the tail. A benchmark that matches the production p50
+can still miss a heavy p95; p95 is reported in the JSON for exactly that
+reader. Only vLLM benchmark files carry per-request token counts today, so
+GuideLLM and AIPerf candidates come out `unmeasured` (WARN, not PASS).
+
 ## 3. Hardware constants
 
 All values are **dense** peaks. Vendor pages quote sparse numbers (usually 2×)
@@ -493,6 +530,19 @@ If a number matters to a purchase, it must come from a measurement, not from
 - [llmprobe](https://www.npmjs.com/package/llmprobe) — an engine-conformance
   gate (KLD) with a CI exit code; a gate on the engine's correctness rather
   than on a performance delta.
+
+**Workload shape**
+
+- [vLLM metrics: request-level histograms](https://docs.vllm.ai/en/latest/design/metrics/)
+  — `vllm:request_prompt_tokens` and `vllm:request_generation_tokens` as
+  histograms of per-request token counts; the source of the production p50 in
+  F16.
+- [XPerf: agentic benchmark variance](https://platformxlab.github.io/papers/agentic-bench.pdf)
+  — the same prompt and seed still produce different agent call counts; a
+  benchmark's workload specification is part of its result.
+- [GPU Smith: LLM workload trace selection and replay loss matrix](https://gpusmith.com/articles/en/pdfs/llm-workload-trace-selection-replay-loss-matrix.pdf)
+  — synthetic prompts lose prefix sharing, Poisson re-timing loses burstiness;
+  most replay loss comes from the harness, not the file.
 
 **Hardware**
 

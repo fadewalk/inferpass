@@ -38,6 +38,7 @@ from .observe import (
     read as read_metrics,
 )
 from .readback import parse as parse_readback
+from .workload import parse as parse_traffic
 from .report import (
     render_gate,
     render_headroom,
@@ -137,12 +138,20 @@ def cmd_gate(args: argparse.Namespace) -> int:
         except ValueError as exc:
             _die(str(exc))
 
+    traffic = None
+    if args.traffic:
+        try:
+            traffic = parse_traffic(args.traffic)
+        except FileNotFoundError as exc:
+            _die(f"traffic snapshot not found: {exc.filename}")
+
     result = compare(
         base,
         cand,
         latency_threshold_pct=args.latency_threshold,
         throughput_threshold_pct=args.throughput_threshold,
         readback=readback,
+        traffic=traffic,
     )
     _emit(render_gate(result), args.output, result.to_dict(), args.json)
     return result.exit_code
@@ -356,6 +365,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--readback",
         help="JSON with declared/observed server config; caps PASS at WARN when "
         "a declared field is not confirmed (see docs/CONFIGURATION.md)",
+    )
+    p_gate.add_argument(
+        "--traffic",
+        help="Prometheus /metrics snapshot from production; compares its prompt and "
+        "generation length histograms with the benchmark's mean lengths and caps "
+        "PASS at WARN when the workload shape is not representative",
     )
     p_gate.add_argument("--db", default=baseline_store.DEFAULT_DB, help="baseline database")
     p_gate.add_argument("-o", "--output", help="write Markdown report to this path")

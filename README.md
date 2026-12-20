@@ -169,6 +169,29 @@ into FAIL: a wrong claim is not a regression, it is evidence the verdict is
 about something else. The report always says whether a readback was provided;
 `examples/reports/gate-readback.md` is the rendered WARN.
 
+### Was this benchmark shaped like production?
+
+A benchmark says how a change behaves on the workload it ran. If that workload
+is 1,024-token prompts while production's median request is 4,096 tokens, a
+clean PASS is a statement about the benchmark, not about production.
+
+`--traffic` takes a Prometheus `/metrics` snapshot from production and compares
+its prompt and generation length histograms with the benchmark's mean lengths
+(vLLM `total_input` / `total_output` over `completed`):
+
+```bash
+inferpass gate --baseline-name qwen3-32b-h100 --candidate cand.json \
+  --traffic prod-metrics.txt
+```
+
+The example snapshot is a heavy-prompt, short-answer service (p50 1,621 prompt
+tokens, 372 output tokens). Against it, `examples/bench-vllm-real.json`
+(1,024 in / 1,024 out) matches on prompts but runs outputs 2.75× longer than
+production, so the verdict is capped at WARN and the reason says so — rendered
+in `examples/reports/gate-traffic.md`. A dimension outside a factor of 2 of the
+production p50, or one that could not be measured on both sides, caps a PASS at
+WARN; it never turns a PASS into FAIL.
+
 ## 3. Catch the drift the gate misses
 
 A gate compares two runs. The failure mode that hurts more is five releases,
@@ -290,6 +313,8 @@ capacity. `--fail-on-tight` turns TIGHT into an exit code for a scheduler.
 - [x] `gate --readback` — declared vs observed server config; a mismatch caps PASS
       at WARN
 - [x] `prefix_cache` in `plan` — cached prefill, working-set cliff
+- [x] `gate --traffic` — production prompt/output length histograms vs the
+      benchmark's shape
 - [ ] `gate --plan` — derive SLO thresholds from the plan file instead of flags
 - [ ] `headroom` exporter — the same number as a Prometheus gauge, for HPA
 - [ ] GitHub Action with PR comment

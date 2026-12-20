@@ -72,6 +72,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `headroom.py` | "How much is left now": KV occupancy → remaining concurrency, verdict | Guess when the service is idle or the gauge is missing |
 | `bench.py` | Turning unknown benchmark JSON into one `BenchResult` | Judge. Know about thresholds |
 | `readback.py` | `declared` vs `observed` server fields → `FieldCheck`s; spelling-only normalization | Compare non-scalar values; decide the verdict |
+| `workload.py` | Production length histograms vs the benchmark's mean token counts → `TrafficComparison` | Judge the release (a different workload caps at WARN, never FAIL) |
 | `baseline.py` | Persisting `BenchResult` rows, reading the latest by name, reading a name's history | Interpret metrics |
 | `gate.py` | The verdict for two runs: direction, delta, bootstrap CI, severity, reasons | Know about YAML, files, argparse or history |
 | `trend.py` | The verdict for a sequence: consecutive-step counting, per-metric budgets, `creep`/`stable`/`improving`/`insufficient` | Read files, know about plans or SLOs, decide severity for a single step |
@@ -79,7 +80,7 @@ I/O lives in `cli.py`, `baseline.py` and `bench.py` (reading a JSON file).
 | `cli.py` | Argument parsing, file loading, error → exit code mapping | Contain model logic |
 
 Dependency direction is strictly downward: `cli → {schema, catalog, estimator,
-bench, gate, baseline, trend, metrics, observe, headroom, readback, report}`. `metrics` imports
+bench, gate, baseline, trend, metrics, observe, headroom, readback, workload, report}`. `metrics` imports
 nothing from the package, so it can be tested against raw text. `trend` imports `bench` only, so it can
 be tested with plain objects. `estimator` imports `schema` and `catalog`.
 Nothing imports `cli`.
@@ -114,6 +115,7 @@ parse candidate ┘      value = metrics()[key] (or extra[...] for cost)
                        ci    = bootstrap over raw samples at p95 (if ≥20 samples)
                        severity = _judge(delta, direction, threshold, ci)
                    readback (optional): declared vs observed, caps PASS at WARN
+                   traffic  (optional): benchmark shape vs production, caps PASS at WARN
                    any FAIL → FAIL (exit 1)
                    any WARN → WARN (exit 0)
                    all missing → WARN
@@ -251,6 +253,13 @@ These hold everywhere and are the things to check when changing code:
    at `kv_watermark`. A larger working set is a cliff, not a slope: the
    estimator uses `h = 0`, says so in the notes, and records `fits: false` in
    the JSON rather than interpolating a partial hit rate.
+16. **A benchmark that is not shaped like production is not a verdict about
+   production.** With `gate --traffic`, the candidate's mean prompt and output
+   lengths must sit within a factor of 2 of the production p50 read from the
+   `vllm:request_prompt_tokens` / `vllm:request_generation_tokens` histograms.
+   A dimension that is shorter, longer or unmeasured caps the verdict at WARN
+   and says which; it never fails a release, because the benchmark is not
+   wrong — it is answering about a different workload.
 
 ## 5. Extension points
 

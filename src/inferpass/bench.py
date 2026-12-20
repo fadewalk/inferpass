@@ -325,6 +325,16 @@ def _read_vllm(raw: Dict[str, Any], result: BenchResult) -> None:
     result.output_throughput = _number(raw.get("output_throughput"))
     result.total_token_throughput = _number(raw.get("total_token_throughput"))
 
+    # Workload shape: mean prompt and output length over completed requests.
+    # `gate --traffic` compares these with the production length histograms.
+    if isinstance(completed, (int, float)) and completed > 0:
+        total_input = _number(raw.get("total_input"))
+        total_output = _number(raw.get("total_output"))
+        if total_input is not None:
+            result.extra["prompt_tokens_mean"] = total_input / completed
+        if total_output is not None:
+            result.extra["output_tokens_mean"] = total_output / completed
+
     goodput = _number(raw.get("request_goodput"))
     if goodput is not None:
         result.extra["request_goodput"] = goodput

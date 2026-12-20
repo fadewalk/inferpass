@@ -1,0 +1,30 @@
+# Synthetic vLLM /metrics snapshot for the `inferpass gate --traffic` example.
+# The values are made up; only the exposition format is real.
+#
+# Production workload shape: long prompts (p50 ~1,621 tokens, p95 7,168) and
+# short answers (p50 ~372 tokens, p95 ~1,626), over 2,000 finished requests.
+
+# HELP vllm:request_prompt_tokens Histogram of input prompt token counts.
+# TYPE vllm:request_prompt_tokens histogram
+vllm:request_prompt_tokens_bucket{le="256.0",model_name="Qwen/Qwen3-32B"} 50.0
+vllm:request_prompt_tokens_bucket{le="512.0",model_name="Qwen/Qwen3-32B"} 200.0
+vllm:request_prompt_tokens_bucket{le="1024.0",model_name="Qwen/Qwen3-32B"} 650.0
+vllm:request_prompt_tokens_bucket{le="2048.0",model_name="Qwen/Qwen3-32B"} 1250.0
+vllm:request_prompt_tokens_bucket{le="4096.0",model_name="Qwen/Qwen3-32B"} 1750.0
+vllm:request_prompt_tokens_bucket{le="8192.0",model_name="Qwen/Qwen3-32B"} 1950.0
+vllm:request_prompt_tokens_bucket{le="16384.0",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_prompt_tokens_bucket{le="+Inf",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_prompt_tokens_count{model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_prompt_tokens_sum{model_name="Qwen/Qwen3-32B"} 4071000.0
+# HELP vllm:request_generation_tokens Histogram of generation token counts.
+# TYPE vllm:request_generation_tokens histogram
+vllm:request_generation_tokens_bucket{le="64.0",model_name="Qwen/Qwen3-32B"} 50.0
+vllm:request_generation_tokens_bucket{le="128.0",model_name="Qwen/Qwen3-32B"} 300.0
+vllm:request_generation_tokens_bucket{le="256.0",model_name="Qwen/Qwen3-32B"} 750.0
+vllm:request_generation_tokens_bucket{le="512.0",model_name="Qwen/Qwen3-32B"} 1300.0
+vllm:request_generation_tokens_bucket{le="1024.0",model_name="Qwen/Qwen3-32B"} 1800.0
+vllm:request_generation_tokens_bucket{le="2048.0",model_name="Qwen/Qwen3-32B"} 1970.0
+vllm:request_generation_tokens_bucket{le="4096.0",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_generation_tokens_bucket{le="+Inf",model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_generation_tokens_count{model_name="Qwen/Qwen3-32B"} 2000.0
+vllm:request_generation_tokens_sum{model_name="Qwen/Qwen3-32B"} 1105000.0

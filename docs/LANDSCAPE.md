@@ -114,8 +114,9 @@ layer got more crowded.
   runs. GPU Smith: most replay losses come from the harness (synthetic prompts
   lose prefix sharing, Poisson re-timing loses burstiness). SemiAnalysis
   AgentX replays Claude Code sessions (median input 140k, 99.2% cache-hit
-  roofline). This is backlog item 3 (workload representativeness), not a
-  0.7.0 change.
+  roofline). Shipped in 0.9.0 as `gate --traffic`: the candidate benchmark's
+  mean prompt/output length is compared with the production p50 from
+  `vllm:request_prompt_tokens` / `vllm:request_generation_tokens`.
 - **Prefix cache is a cliff.** AWS (2026-12-07): 99.4% hit rate while the
   working set fits the KV pool, 24.9% one prefix past it, 0% beyond, TTFT back
   at cold-prefill level. Backs the 0.8.0 `cache` block in `plan`.
